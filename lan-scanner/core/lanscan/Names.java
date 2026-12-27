@@ -24,17 +24,26 @@ final class Names {
 	 *                unless the reverse is also set up correctly, which it often is not on home routers.
 	 */
 	static String dns(int ip, java.util.Collection<Integer> servers) {
-		byte[] query = dnsQuery(ip & 0xFFFF, reverse(ip), true);
-		for (int server : servers) {
-			try (DatagramSocket socket = new DatagramSocket()) {
+		int id = ip & 0xFFFF;
+		byte[] query = dnsQuery(id, reverse(ip), true);
+		java.util.Set<InetAddress> waitingFor = new java.util.HashSet<>();
+		try (DatagramSocket socket = new DatagramSocket()) {
+			for (int server : servers) {
 				InetAddress address = Lan.toAddress(server);
-				socket.send(new DatagramPacket(query, query.length, address, 53));
-				byte[] reply = receive(socket, address, Defaults.NAME_TIMEOUT_MS);
-				String name = reply == null ? null : parsePtr(reply, ip & 0xFFFF);
-				if (name != null) return name;
+				try { socket.send(new DatagramPacket(query, query.length, address, 53)); }
+				catch (IOException e) { continue; }
+				waitingFor.add(address);
 			}
-			catch (IOException ignored) { /* try the next one */ }
+			long deadline = System.nanoTime() + Defaults.NAME_TIMEOUT_MS * 1_000_000L;
+			DatagramPacket reply;
+			while (!waitingFor.isEmpty() && (reply = receive(socket, waitingFor, deadline)) != null) {
+				byte[] data = Arrays.copyOf(reply.getData(), reply.getLength());
+				String name = parsePtr(data, id);
+				if (name != null) return name;
+				waitingFor.remove(reply.getAddress());
+			}
 		}
+		catch (IOException ignored) { /* the system may still know */ }
 		InetAddress address = Lan.toAddress(ip);
 		String name = address.getCanonicalHostName();
 		return name.equals(address.getHostAddress()) ? null : name;
@@ -58,8 +67,14 @@ final class Names {
 			}
 			catch (IOException ignored) { /* multicast may be off; the direct question can still work */ }
 			socket.send(new DatagramPacket(query, query.length, device, 5353));
-			byte[] reply = receive(socket, device, Defaults.NAME_TIMEOUT_MS);
-			return reply == null ? null : parsePtr(reply, id);
+			long deadline = System.nanoTime() + Defaults.NAME_TIMEOUT_MS * 1_000_000L;
+			DatagramPacket reply;
+			// it may first say over one protocol that it has no name, and then tell it over the other
+			while ((reply = receive(socket, java.util.Collections.singleton(device), deadline)) != null) {
+				String name = parsePtr(Arrays.copyOf(reply.getData(), reply.getLength()), id);
+				if (name != null) return name;
+			}
+			return null;
 		}
 	}
 
@@ -177,8 +192,8 @@ final class Names {
 		InetAddress device = Lan.toAddress(ip);
 		try (DatagramSocket socket = new DatagramSocket()) {
 			socket.send(new DatagramPacket(NETBIOS_QUERY, NETBIOS_QUERY.length, device, 137));
-			byte[] reply = receive(socket, device, Defaults.NAME_TIMEOUT_MS);
-			return reply == null ? null : parseNetBios(reply);
+			DatagramPacket reply = receive(socket, java.util.Collections.singleton(device), System.nanoTime() + Defaults.NAME_TIMEOUT_MS * 1_000_000L);
+			return reply == null ? null : parseNetBios(Arrays.copyOf(reply.getData(), reply.getLength()));
 		}
 	}
 
@@ -196,24 +211,26 @@ final class Names {
 		return result;
 	}
 
-	/** Names come from other devices, so control characters must not reach the screen or an exported file. */
+	/** Control characters, line separators, and the marks that turn the direction of text around: "gpj.exe" would read "exe.jpg". */
+	private static final java.util.regex.Pattern HARMFUL =
+		java.util.regex.Pattern.compile("[\\p{Cc}\\u061C\\u200E\\u200F\\u2028-\\u202E\\u2066-\\u2069\\uFEFF]");
+
+	/** Names come from other devices, so nothing that could mislead must reach the screen or an exported file. */
 	static String clean(String name) {
-		String s = name.replaceAll("\\p{Cntrl}", "").trim();
+		String s = HARMFUL.matcher(name).replaceAll("").trim();
 		return s.length() > 255 ? s.substring(0, 255) : s;
 	}
 
-	/** Waits for a packet from the given device and ignores packets from others. */
-	private static byte[] receive(DatagramSocket socket, InetAddress from, int timeoutMs) throws IOException {
-		long deadline = System.nanoTime() + timeoutMs * 1_000_000L;
-		DatagramPacket packet = new DatagramPacket(new byte[2048], 2048);
+	/** Waits for a packet from one of the given devices and ignores packets from others. @return null when the time is up */
+	private static DatagramPacket receive(DatagramSocket socket, java.util.Set<InetAddress> from, long deadline) throws IOException {
 		while (true) {
 			long left = (deadline - System.nanoTime()) / 1_000_000L;
 			if (left <= 0) return null;
 			socket.setSoTimeout((int) left);
+			DatagramPacket packet = new DatagramPacket(new byte[2048], 2048);
 			try { socket.receive(packet); }
 			catch (SocketTimeoutException e) { return null; }
-			if (from.equals(packet.getAddress())) return Arrays.copyOf(packet.getData(), packet.getLength());
-			packet.setLength(2048);
+			if (from.contains(packet.getAddress())) return packet;
 		}
 	}
 }

@@ -44,6 +44,7 @@ final class Announcements implements Closeable {
 	/** Programs that speak UPnP; they say nothing about who made the computer they run on. */
 	private static final String[] SOFTWARE = {"plex", "kodi", "xbmc", "microsoft", "emby", "jellyfin", "universal media", "serviio", "justin maggard"};
 
+	private final Lan lan;
 	private final MulticastSocket socket;
 	private final ExecutorService workers;
 	private final Listener listener;
@@ -52,8 +53,14 @@ final class Announcements implements Closeable {
 	private final Set<String> described = ConcurrentHashMap.newKeySet();
 	private volatile boolean closed;
 
-	Announcements(Lan lan, ExecutorService workers, Listener listener) throws IOException {
-		this.workers = workers;
+	Announcements(Lan lan, Listener listener) throws IOException {
+		this.lan = lan;
+		// separate, because devices may still introduce themselves when all other work is already handed out
+		workers = java.util.concurrent.Executors.newFixedThreadPool(16, r -> {
+			Thread t = new Thread(r, "lan-descriptions");
+			t.setDaemon(true);
+			return t;
+		});
 		this.listener = listener;
 		socket = new MulticastSocket();
 		if (lan.nic != null) socket.setNetworkInterface(lan.nic);
@@ -91,6 +98,7 @@ final class Announcements implements Closeable {
 	@Override public void close() {
 		closed = true;
 		socket.close();
+		workers.shutdownNow();
 	}
 
 	private void run() {
@@ -132,6 +140,7 @@ final class Announcements implements Closeable {
 
 	private void handle(DatagramPacket packet) {
 		int ip = Lan.toInt(packet.getAddress());
+		if (((ip ^ lan.self) & Lan.mask(lan.scanPrefix)) != 0) return;
 		byte[] data = java.util.Arrays.copyOf(packet.getData(), packet.getLength());
 		if (packet.getPort() == 5353) {
 			learn(makers, ip, makerFromMdns(data));

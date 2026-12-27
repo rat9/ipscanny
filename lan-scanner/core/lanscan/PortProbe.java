@@ -92,7 +92,8 @@ public final class PortProbe {
 			socket.connect(Lan.toAddress(ip), UDP_PORT);
 			socket.send(new DatagramPacket(new byte[8], 8));
 		}
-		catch (IOException ignored) { /* then there is no answer either */ }
+		// Java wraps "network unreachable" in an unchecked exception here
+		catch (IOException | java.io.UncheckedIOException ignored) { /* then there is no answer either */ }
 	}
 
 	/** The answer has usually arrived while the TCP ports were tried, so this hardly waits. */

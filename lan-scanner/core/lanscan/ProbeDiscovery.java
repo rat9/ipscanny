@@ -36,7 +36,7 @@ public final class ProbeDiscovery implements Discovery {
 					return null;
 				}));
 			}
-			for (Future<?> job : jobs) job.get();
+			Discovery.finish(jobs);
 		}
 		finally {
 			pool.shutdownNow();

@@ -47,7 +47,7 @@ public final class Scan {
 		};
 		this.details = Executors.newFixedThreadPool(128, daemon);
 		// separate, so that a router with broken DNS cannot hold up everything else
-		this.dns = Executors.newFixedThreadPool(64, daemon);
+		this.dns = Executors.newFixedThreadPool(128, daemon);
 	}
 
 	/** What the system knows about this device; null where unknown. */
@@ -87,6 +87,7 @@ public final class Scan {
 			dnsServers.add((lan.self & Lan.mask(lan.prefix)) + 1); // usually the router, which knows names even if another DNS is set
 			announcements = announcements();
 			inspect(lan.self, ownMac(), new Ping(0, -1), true);
+			boolean connected = lan.isConnected();
 			discovery.discover(lan, targets, new Discovery.Sink() {
 				@Override public void found(int ip, String mac, Ping ping) {
 					if (!stopped) inspect(ip, mac, ping, false);
@@ -96,13 +97,19 @@ public final class Scan {
 					if (!stopped) listener.onProgress(n, targets.size());
 				}
 			});
+			connected &= lan.isConnected();
 			details.shutdown();
 			dns.shutdown();
-			details.awaitTermination(30, TimeUnit.SECONDS);
-			dns.awaitTermination(Defaults.DNS_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			// normally over in a moment; the limit is for devices that answer extremely slowly
+			details.awaitTermination(12 + found.size() / 32, TimeUnit.SECONDS);
+			// the system can take seconds to find no name, so do not wait for it when every device has one already
+			long deadline = System.nanoTime() + Defaults.DNS_TIMEOUT_MS * 1_000_000L;
+			while (found.values().stream().anyMatch(b -> b.name() == null) && System.nanoTime() < deadline
+				&& !dns.awaitTermination(50, TimeUnit.MILLISECONDS)) { }
 			Map<String, List<Building>> sameMac = new java.util.HashMap<>();
 			for (Building b : found.values()) if (b.mac != null) sameMac.computeIfAbsent(b.mac, k -> new ArrayList<>()).add(b);
 			for (Building b : found.values()) b.complete(sameMac.getOrDefault(b.mac, Collections.emptyList()));
+			if (!connected) error = new IOException("the network connection was lost, so devices may be missing");
 		}
 		catch (InterruptedException e) {
 			// stopped by the user
@@ -119,7 +126,7 @@ public final class Scan {
 
 	private Announcements announcements() {
 		try {
-			return new Announcements(lan, details, ip -> {
+			return new Announcements(lan, ip -> {
 				Building b = found.get(ip);
 				if (b != null) b.publish();
 			});
@@ -144,7 +151,10 @@ public final class Scan {
 			dns.execute(() -> b.dns(quietly(() -> Names.dns(ip, dnsServers))));
 			details.execute(() -> b.multicast(quietly(() -> Names.multicast(lan, ip))));
 			details.execute(() -> b.netBios(quietly(() -> Names.netBios(ip))));
-			details.execute(() -> b.ports(quietly(() -> PortProbe.run(ip, Defaults.portsAndClues(), Defaults.PORT_TIMEOUT_MS, false))));
+			details.execute(() -> {
+				b.ports(quietly(() -> PortProbe.run(ip, Defaults.portsAndClues(), Defaults.PORT_TIMEOUT_MS, false)));
+				b.readBanners();
+			});
 		}
 		catch (java.util.concurrent.RejectedExecutionException e) {
 			// the scan was stopped meanwhile
@@ -164,7 +174,7 @@ public final class Scan {
 		final boolean self;
 		String mac, dns, multicast, netBios, online;
 		String banners = "";
-		boolean complete, portsAnswered;
+		boolean complete, portsAnswered, onlineFailed;
 		String doubt;
 		List<Integer> ports = Collections.emptyList(), allPorts = Collections.emptyList();
 
@@ -194,8 +204,6 @@ public final class Scan {
 			ports = new ArrayList<>(probe.open);
 			ports.removeIf(p -> !Defaults.isShown(p));
 			publish();
-			try { details.execute(this::readBanners); }
-			catch (java.util.concurrent.RejectedExecutionException e) { readBanners(); }
 		}
 
 		void readBanners() {
@@ -209,9 +217,16 @@ public final class Scan {
 		void lookUpOnline() {
 			String address = mac;
 			if (address == null || Makers.find(address) != null) return;
-			String answer = quietly(() -> Makers.findOnline(address));
-			if (answer == null) return;
-			synchronized (this) { online = answer; }
+			String answer = null;
+			boolean failed = false;
+			for (int attempt = 0; attempt < 2; attempt++) {
+				try { answer = Makers.findOnline(address); failed = false; break; }
+				catch (Exception e) { failed = true; }
+			}
+			synchronized (this) {
+				online = answer;
+				onlineFailed = failed;
+			}
 			publish();
 		}
 
@@ -253,10 +268,10 @@ public final class Scan {
 			if (guess != null) return guess + " (likely)";
 			if (!complete) return "Looking up\u2026";
 			if (mac == null) return "Unknown (no hardware address)";
-			return Makers.isRandom(mac) ? "Hidden (random address)" : "Unknown (not registered)";
+			return Makers.isRandom(mac) ? "Hidden (random address)" : onlineFailed ? "Unknown (online lookup failed)" : "Unknown (not registered)";
 		}
 
-		private String name() {
+		private synchronized String name() {
 			Announcements a = announcements;
 			String[] byReliability = {self ? ownName : null, dns, multicast, a == null ? null : a.hostName(ip), netBios, a == null ? null : a.friendlyName(ip)};
 			for (String name : byReliability) if (name != null && !name.isEmpty()) return name;

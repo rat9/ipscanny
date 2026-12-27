@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-	package="io.github.rat9.lanscanner" android:versionCode="6" android:versionName="1.5">
+	package="io.github.rat9.lanscanner" android:versionCode="7" android:versionName="1.6">
 	<!-- 31 on purpose: Android shows apps that target more than 31 no hardware addresses, so no makers. -->
 	<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="31"/>
 	<uses-permission android:name="android.permission.INTERNET"/>
@@ -8,7 +8,7 @@
 	<!-- Before raising targetSdkVersion to 37, add and request ACCESS_LOCAL_NETWORK, or every scan comes back empty. -->
 	<application android:label="LAN Scanner" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false" android:usesCleartextTraffic="true">
 		<activity android:name="lanscan.android.MainActivity" android:exported="true"
-			android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
+			android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN"/>
 				<category android:name="android.intent.category.LAUNCHER"/>

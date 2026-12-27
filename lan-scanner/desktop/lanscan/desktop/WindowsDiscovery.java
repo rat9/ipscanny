@@ -18,8 +18,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 /**
  * Finds devices with ARP, which every IPv4 device on the same network has to answer,
@@ -37,12 +35,13 @@ final class WindowsDiscovery implements Discovery {
 	}
 
 	private static final int ERROR_BAD_NET_NAME = 67;
-	/** Normal is about 5 seconds: 3 for ARP, then the ports. */
-	private static final long BATCH_LIMIT_S = 15;
+	/** One address takes about 5 seconds: 3 for ARP, then the ports. */
+	private static final long STUCK_AFTER_S = 10;
 
 	private final Semaphore deadHosts = new Semaphore(Defaults.DEAD_HOST_THREADS);
-	/** Few devices need a ping at the same time, because ARP sorts out the dead addresses first. */
-	private final Semaphore pings = new Semaphore(32);
+	/** Usually few devices need a ping at the same time, but some routers answer ARP for every address. */
+	private final Semaphore pings = new Semaphore(128);
+	private volatile long lastFinished;
 	private final IpHlpApi api = Native.load("iphlpapi", IpHlpApi.class);
 
 	@Override public void discover(Lan lan, List<Integer> targets, Sink sink) throws Exception {
@@ -53,19 +52,20 @@ final class WindowsDiscovery implements Discovery {
 		});
 		try {
 			List<Future<?>> jobs = new ArrayList<>();
+			lastFinished = System.nanoTime();
 			for (int ip : targets) {
 				jobs.add(pool.submit(() -> {
-					check(lan, ip, sink);
+					try { check(lan, ip, sink); }
+					finally { lastFinished = System.nanoTime(); }
 					sink.finished(ip);
 					return null;
 				}));
 			}
-			// every step has its own time limit, but a native call that hangs must not hang the whole scan
-			long deadline = System.nanoTime() + (BATCH_LIMIT_S * (1 + targets.size() / Defaults.THREADS)) * 1_000_000_000L;
-			for (Future<?> job : jobs) {
-				try { job.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS); }
-				catch (TimeoutException e) { /* leave out this address; the finished ones still count */ }
-			}
+			// Every step has its own time limit, but a native call that hangs must not hang the whole scan.
+			// As long as other addresses get finished, it only is a busy network.
+			while (!jobs.stream().allMatch(Future::isDone) && System.nanoTime() - lastFinished < STUCK_AFTER_S * 1_000_000_000L) Thread.sleep(50);
+			jobs.removeIf(job -> !job.isDone()); // leave out those addresses; the finished ones still count
+			Discovery.finish(jobs);
 		}
 		finally {
 			pool.shutdownNow();

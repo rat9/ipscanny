@@ -38,6 +38,17 @@ public final class Lan {
 		return scanPrefix != prefix;
 	}
 
+	/** @return whether this device still has its address on this network */
+	boolean isConnected() {
+		try {
+			NetworkInterface now = NetworkInterface.getByInetAddress(toAddress(self));
+			return now != null && now.isUp();
+		}
+		catch (SocketException e) {
+			return false;
+		}
+	}
+
 	/** Scanned range, e.g. "192.168.1.0/24". */
 	public String range() {
 		return format(self & mask(scanPrefix)) + "/" + scanPrefix;
@@ -114,7 +125,8 @@ public final class Lan {
 		int preferred = defaultRouteAddress();
 		List<Lan> first = new ArrayList<>(), normal = new ArrayList<>(), virtual = new ArrayList<>();
 		for (NetworkInterface nic : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-			if (!nic.isUp() || nic.isLoopback() || nic.isPointToPoint()) continue;
+			try { if (!nic.isUp() || nic.isLoopback() || nic.isPointToPoint()) continue; }
+			catch (SocketException e) { continue; } // it was unplugged just now
 			for (InterfaceAddress a : nic.getInterfaceAddresses()) {
 				if (!(a.getAddress() instanceof Inet4Address)) continue;
 				int ip = toInt(a.getAddress()), prefix = a.getNetworkPrefixLength();

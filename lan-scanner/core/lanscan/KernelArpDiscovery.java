@@ -111,7 +111,7 @@ public final class KernelArpDiscovery implements Discovery {
 				}
 			}
 		}
-		for (Future<?> job : jobs) job.get();
+		Discovery.finish(jobs);
 	}
 
 	/** Tries the ports of an address that seems dead. It stays out of the list unless something answers. */

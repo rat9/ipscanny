@@ -19,7 +19,10 @@ public final class PingCommand {
 	private static Ping once(int ip) throws InterruptedException {
 		Process process = null;
 		try {
-			process = new ProcessBuilder("ping", "-n", "-c", "1", "-W", "1", Lan.format(ip)).redirectErrorStream(true).start();
+			ProcessBuilder command = new ProcessBuilder("ping", "-n", "-c", "1", "-W", "1", Lan.format(ip)).redirectErrorStream(true);
+			command.environment().put("LC_ALL", "C"); // its answer is translated otherwise
+			command.environment().remove("LANGUAGE");
+			process = command.start();
 			process.getOutputStream().close();
 			Ping result = Ping.NONE;
 			try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream()))) {

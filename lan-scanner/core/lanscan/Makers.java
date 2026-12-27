@@ -75,11 +75,12 @@ final class Makers {
 			connection.setInstanceFollowRedirects(false);
 			connection.setRequestProperty("User-Agent", "LAN-Scanner");
 			if (connection.getResponseCode() != 200) throw new IOException("HTTP " + connection.getResponseCode());
+			long deadline = System.nanoTime() + 2 * timeoutMs * 1_000_000L; // the timeouts above start anew with every byte
 			ByteArrayOutputStream out = new ByteArrayOutputStream();
 			byte[] buffer = new byte[4096];
 			try (InputStream in = connection.getInputStream()) {
 				int n;
-				while (out.size() < 65536 && (n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+				while (out.size() < 65536 && System.nanoTime() < deadline && (n = in.read(buffer)) > 0) out.write(buffer, 0, n);
 			}
 			return new String(out.toByteArray(), StandardCharsets.UTF_8);
 		}

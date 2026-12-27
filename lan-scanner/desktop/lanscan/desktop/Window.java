@@ -46,6 +46,17 @@ final class Window extends JFrame {
 			tip.putClientProperty("html.disable", Boolean.TRUE); // names come from other devices
 			return tip;
 		}
+		/** Selects the row under the mouse; the keyboard's menu key keeps the selected one. */
+		@Override public Point getPopupLocation(MouseEvent e) {
+			if (e == null) {
+				Rectangle cell = getCellRect(getSelectedRow(), 0, true);
+				return getSelectedRow() < 0 ? null : new Point(cell.x + 20, cell.y + cell.height);
+			}
+			int row = rowAtPoint(e.getPoint());
+			if (row < 0) clearSelection();
+			else if (!isRowSelected(row)) setRowSelectionInterval(row, row);
+			return e.getPoint();
+		}
 	};
 
 	private Scan scan;
@@ -235,9 +246,6 @@ final class Window extends JFrame {
 		table.setComponentPopupMenu(menu);
 		menu.addPopupMenuListener(new PopupMenuListener() {
 			@Override public void popupMenuWillBecomeVisible(PopupMenuEvent e) {
-				Point p = table.getMousePosition();
-				int row = p == null ? -1 : table.rowAtPoint(p);
-				if (row >= 0 && !table.isRowSelected(row)) table.setRowSelectionInterval(row, row);
 				List<Host> hosts = selected();
 				// only what this device offers
 				Host host = hosts.size() == 1 ? hosts.get(0) : null;
@@ -320,7 +328,10 @@ final class Window extends JFrame {
 	}
 
 	private void run(String... command) {
-		try { new ProcessBuilder(command).start(); }
+		ProcessBuilder process = new ProcessBuilder(command);
+		// otherwise a talkative program stops as soon as nobody reads what it says
+		if (!Main.WINDOWS) process.redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
+		try { process.start(); }
 		catch (IOException e) { status.setText("Could not start " + command[0]); }
 	}
 
@@ -329,7 +340,7 @@ final class Window extends JFrame {
 		for (Host h : selected()) {
 			if (s.length() > 0) s.append('\n');
 			if (!wholeRow) { s.append(h.address()); continue; }
-			for (int i = 0; i < COLUMNS.length; i++) s.append(i == 0 ? "" : "\t").append(i == 4 ? h.system.type.label : Model.text(h, i));
+			for (int i = 0; i < COLUMNS.length; i++) s.append(i == 0 ? "" : "\t").append(Csv.harmless(i == 4 ? h.system.type.label : Model.text(h, i)));
 		}
 		if (s.length() > 0) getToolkit().getSystemClipboard().setContents(new StringSelection(s.toString()), null);
 	}

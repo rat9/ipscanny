@@ -41,7 +41,9 @@ while True:
                  + bytes.fromhex("001132aabbcc") + bytes(40), a)
     elif kind in ("mdns", "llmnr", "dns"):
         # the "dns" device is a router that knows one device and has no matching forward entry
-        if kind == "dns" and b"\x0262\x0277" not in q: continue
+        if kind == "dns" and b"\x0262\x0277" not in q:
+            s.sendto(q[:2] + b"\x81\x83" + q[4:], a)  # no such name
+            continue
         name = label({"mdns": b"Kitchen-Pad.local", "llmnr": b"JENS-PC", "dns": b"front-door-cam.lan"}[kind])
         s.sendto(q[:2] + b"\x84\0\0\1\0\1\0\0\0\0" + q[12:] + b"\xc0\x0c\0\x0c\0\1\0\0\0\x78" + struct.pack(">H", len(name)) + name, a)
     elif b"_device-info" in q:
