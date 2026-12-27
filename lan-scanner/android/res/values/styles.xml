@@ -1,8 +1,13 @@
 <resources>
-	<color name="accent">#1565C0</color>
-	<style name="App" parent="@android:style/Theme.Material.Light">
-		<item name="android:colorPrimary">@color/accent</item>
-		<item name="android:colorPrimaryDark">#0D47A1</item>
+	<!-- always dark, whatever the phone is set to -->
+	<color name="accent">#64A8F0</color>
+	<color name="background">#1A1B1E</color>
+	<color name="bar">#26282C</color>
+	<style name="App" parent="@android:style/Theme.Material">
+		<item name="android:windowBackground">@color/background</item>
+		<item name="android:colorPrimary">@color/bar</item>
+		<item name="android:colorPrimaryDark">@color/bar</item>
+		<item name="android:navigationBarColor">@color/background</item>
 		<item name="android:colorAccent">@color/accent</item>
 	</style>
 </resources>

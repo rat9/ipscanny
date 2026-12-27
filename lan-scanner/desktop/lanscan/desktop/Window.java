@@ -101,7 +101,7 @@ final class Window extends JFrame {
 		bottom.add(progress, BorderLayout.EAST);
 
 		JScrollPane scroll = new JScrollPane(table);
-		scroll.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, UIManager.getColor("controlShadow")));
+		scroll.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, Dark.LINE));
 		add(top, BorderLayout.NORTH);
 		add(scroll, BorderLayout.CENTER);
 		add(bottom, BorderLayout.SOUTH);
@@ -389,7 +389,7 @@ final class Window extends JFrame {
 		}
 	}
 
-	/** Drawn in the colour of the text, so that it fits every theme and does not compete with the ping colours. */
+	/** Drawn in the colour of the text, so that it does not compete with the ping colours. */
 	private static final class Logo implements Icon {
 		private static final int SIZE = 16;
 		private final SystemType type;
@@ -410,8 +410,8 @@ final class Window extends JFrame {
 			});
 			Graphics2D g = (Graphics2D) graphics.create();
 			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-			g.setColor(c.getForeground());
-			if (type == SystemType.UNKNOWN) g.setComposite(AlphaComposite.SrcOver.derive(0.4f));
+			g.setColor(Dark.TEXT);
+			if (type == SystemType.UNKNOWN) g.setComposite(AlphaComposite.SrcOver.derive(0.6f));
 			g.translate(x, y);
 			g.scale(SIZE / 24.0, SIZE / 24.0);
 			g.fill(path);
@@ -431,6 +431,7 @@ final class Window extends JFrame {
 		@Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int col) {
 			super.getTableCellRendererComponent(t, Model.text((Host) value, column), selected, false, row, col);
 			setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+			setForeground(Dark.TEXT); // Nimbus would pick a dark one for a selected row
 			if (column == 4) setIcon(new Logo(((Host) value).system.type));
 			if (column == 0) setIcon(new Dot(((Host) value).ping.speed().rgb));
 			String text = getText();

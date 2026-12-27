@@ -29,7 +29,7 @@ public final class Ping {
 
 	/** For the colour of the icon. */
 	public enum Speed {
-		FAST(0x2E9E44, "Fast"), SLOW(0xF2B600, "Slow"), VERY_SLOW(0xD93025, "Very slow"), NO_ANSWER(0x9AA0A6, "Found, but does not answer pings");
+		FAST(0x43C463, "Fast"), SLOW(0xFFC933, "Slow"), VERY_SLOW(0xFF5449, "Very slow"), NO_ANSWER(0x80868D, "Found, but does not answer pings");
 
 		public final int rgb;
 		public final String label;

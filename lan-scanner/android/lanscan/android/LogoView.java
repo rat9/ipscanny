@@ -28,7 +28,7 @@ final class LogoView extends View {
 			@Override public void close() { path.close(); }
 		});
 		paint.setColor(color);
-		if (type == SystemType.UNKNOWN) paint.setAlpha(100);
+		if (type == SystemType.UNKNOWN) paint.setAlpha(150);
 		invalidate();
 	}
 

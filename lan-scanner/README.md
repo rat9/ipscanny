@@ -31,6 +31,8 @@ that opens `ssh://` or `rdp://` links.
 
 These values are in `core/lanscan/Defaults.java` and the `Discovery` classes.
 
+The app is always dark, on every system.
+
 ## The colored icon
 
 It shows how fast the device answered a ping: green under 20 ms, yellow 20 to 100 ms, red over 100 ms,

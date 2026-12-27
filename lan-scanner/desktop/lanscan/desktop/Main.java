@@ -9,7 +9,6 @@ import lanscan.Lan;
 import lanscan.Scan;
 
 import javax.swing.SwingUtilities;
-import javax.swing.UIManager;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -24,13 +23,7 @@ public final class Main {
 			System.exit(scanToText());
 		}
 		SwingUtilities.invokeLater(() -> {
-			try {
-				String look = UIManager.getSystemLookAndFeelClassName();
-				// outside GNOME, Java's "system" look on Linux is a very dated one
-				if (look.equals(UIManager.getCrossPlatformLookAndFeelClassName())) look = "javax.swing.plaf.nimbus.NimbusLookAndFeel";
-				UIManager.setLookAndFeel(look);
-			}
-			catch (Exception ignored) { /* the standard look works too */ }
+			Dark.install();
 			new Window().setVisible(true);
 		});
 	}
