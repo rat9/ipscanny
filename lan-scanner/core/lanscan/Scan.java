@@ -100,7 +100,9 @@ public final class Scan {
 			dns.shutdown();
 			details.awaitTermination(30, TimeUnit.SECONDS);
 			dns.awaitTermination(Defaults.DNS_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-			for (Building b : found.values()) b.complete();
+			Map<String, List<Building>> sameMac = new java.util.HashMap<>();
+			for (Building b : found.values()) if (b.mac != null) sameMac.computeIfAbsent(b.mac, k -> new ArrayList<>()).add(b);
+			for (Building b : found.values()) b.complete(sameMac.getOrDefault(b.mac, Collections.emptyList()));
 		}
 		catch (InterruptedException e) {
 			// stopped by the user
@@ -162,7 +164,8 @@ public final class Scan {
 		final boolean self;
 		String mac, dns, multicast, netBios, online;
 		String banners = "";
-		boolean complete;
+		boolean complete, portsAnswered;
+		String doubt;
 		List<Integer> ports = Collections.emptyList(), allPorts = Collections.emptyList();
 
 		Building(int ip, String mac, Ping ping, boolean self) {
@@ -187,6 +190,7 @@ public final class Scan {
 		synchronized void ports(PortProbe probe) {
 			if (probe == null) return;
 			allPorts = probe.open;
+			portsAnswered = probe.answered();
 			ports = new ArrayList<>(probe.open);
 			ports.removeIf(p -> !Defaults.isShown(p));
 			publish();
@@ -211,9 +215,26 @@ public final class Scan {
 			publish();
 		}
 
-		/** Everything that could name the maker has been tried. */
-		synchronized void complete() {
+		/** The address itself replied to something, and not only a router on its behalf. A name from DNS proves nothing: it may be old. */
+		private boolean replied() {
+			Announcements a = announcements;
+			return self || ping.answered() || portsAnswered || netBios != null || multicast != null
+				|| a != null && (a.maker(ip) != null || a.hostName(ip) != null || a.friendlyName(ip) != null || !a.kinds(ip).isEmpty() || !a.texts(ip).isEmpty());
+		}
+
+		/**
+		 * Everything has been tried.
+		 * @param sameMac all devices with this hardware address. A device can have several addresses, and those behind
+		 *                a Wi-Fi extender can share one, so sharing alone is no reason for doubt.
+		 */
+		synchronized void complete(List<Building> sameMac) {
 			complete = true;
+			if (!replied()) {
+				Building other = null; // preferably one that surely exists
+				for (Building b : sameMac)
+					if (b != this && (other == null || b.replied() && !other.replied() || b.replied() == other.replied() && Integer.compareUnsigned(b.ip, other.ip) < 0)) other = b;
+				if (other != null) doubt = "Maybe not a real device: it answers nothing itself and shares its hardware address with " + Lan.format(other.ip);
+			}
 			publish();
 		}
 
@@ -244,6 +265,7 @@ public final class Scan {
 
 		private SystemType.Guess system(String name) {
 			if (self) return new SystemType.Guess(SystemType.own(), null);
+			if (doubt != null) return new SystemType.Guess(SystemType.UNKNOWN, "maybe not a real device"); // the maker is that of the other device
 			Announcements a = announcements;
 			SystemType.Clues clues = new SystemType.Clues();
 			clues.maker = knownMaker();
@@ -260,7 +282,7 @@ public final class Scan {
 		synchronized void publish() {
 			if (stopped || ended) return;
 			String name = name();
-			listener.onHost(new Host(ip, name, mac, maker(name), ping, system(name), ports, self));
+			listener.onHost(new Host(ip, name, mac, maker(name), ping, system(name), ports, self, doubt));
 		}
 	}
 }

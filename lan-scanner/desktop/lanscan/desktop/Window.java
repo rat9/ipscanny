@@ -202,8 +202,10 @@ final class Window extends JFrame {
 	}
 
 	private String devices() {
-		int n = model.hosts.size();
-		return n + (n == 1 ? " device" : " devices");
+		int doubtful = 0;
+		for (Host h : model.hosts) if (h.doubt != null) doubtful++;
+		int n = model.hosts.size() - doubtful;
+		return n + (n == 1 ? " device" : " devices") + (doubtful == 0 ? "" : " and " + doubtful + " doubtful");
 	}
 
 	private void showCount(Lan lan, boolean done) {
@@ -431,12 +433,13 @@ final class Window extends JFrame {
 		@Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int col) {
 			super.getTableCellRendererComponent(t, Model.text((Host) value, column), selected, false, row, col);
 			setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-			setForeground(Dark.TEXT); // Nimbus would pick a dark one for a selected row
+			setForeground(((Host) value).doubt == null ? Dark.TEXT : Dark.FAINT); // Nimbus would pick a dark one for a selected row
 			if (column == 4) setIcon(new Logo(((Host) value).system.type));
 			if (column == 0) setIcon(new Dot(((Host) value).ping.speed().rgb));
 			String text = getText();
 			// long texts are cut off in the column, so show them in full
 			setToolTipText(column == 0 ? ((Host) value).pingText() : column == 4 ? ((Host) value).system.text() : text.isEmpty() ? null : text);
+			if (((Host) value).doubt != null) setToolTipText(((Host) value).doubt);
 			return this;
 		}
 	}
@@ -447,7 +450,8 @@ final class Window extends JFrame {
 		static String text(Host h, int column) {
 			switch (column) {
 				case 0: return h.address();
-				case 2: return Objects.toString(h.name, "") + (h.self ? h.name == null ? "This device" : "  (this device)" : "");
+				case 2: if (h.doubt != null) return h.name == null ? "Maybe not a real device" : h.name + "  (maybe not real)";
+					return Objects.toString(h.name, "") + (h.self ? h.name == null ? "This device" : "  (this device)" : "");
 				case 1: return h.maker;
 				case 3: return h.services();
 				case 4: return ""; // a logo instead

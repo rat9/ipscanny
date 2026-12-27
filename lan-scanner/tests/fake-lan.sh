@@ -37,3 +37,10 @@ ip netns exec dev6 python3 "$(dirname "$0")/fake-names.py" llmnr >/dev/null 2>&1
 # a virtual adapter that must not be picked over eth0
 ip -n scanner link add docker0 type veth peer name dk1; ip -n scanner link set dk1 up; ip -n scanner addr add 172.17.0.1/16 dev docker0; ip -n scanner link set docker0 up
 ip netns exec dev3 sh -c 'echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_all'
+# the router also answers ARP for 192.168.77.200 to .203, where nothing is
+ip -n dev1 link add empty type veth peer name far; ip -n dev1 link set far up; ip -n dev1 link set empty up arp off
+ip -n dev1 route add 192.168.77.200/30 dev empty
+ip netns exec dev1 sysctl -qw net.ipv4.ip_forward=1 net.ipv4.conf.eth0.proxy_arp=1 net.ipv4.neigh.eth0.proxy_delay=0
+# a real device with three addresses: .253 answers pings, .252 only says that its ports are closed
+ip -n dev4 addr add 192.168.77.253/24 dev eth0; ip -n dev4 addr add 192.168.77.252/24 dev eth0
+ip netns exec dev4 iptables -A INPUT -d 192.168.77.252 -p icmp -j DROP

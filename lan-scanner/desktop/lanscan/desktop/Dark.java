@@ -21,7 +21,7 @@ import java.awt.geom.Path2D;
 
 /** The one and only theme. Java's own Nimbus look is used on every system, because the native looks cannot be dark. */
 final class Dark {
-	static final Color LINE = new Color(0x3A3D42), TEXT = new Color(0xE6E7E9);
+	static final Color LINE = new Color(0x3A3D42), TEXT = new Color(0xE6E7E9), FAINT = new Color(0x8D929A);
 	private static final Color FIELD = new Color(0x2E3136), BUTTON = new Color(0x3A3E45), HOVER = new Color(0x4A4F58), PRESSED = new Color(0x2F5D8C),
 		EDGE = new Color(0x50555E), FOCUS = new Color(0x64A8F0), PANEL = new Color(0x26282C), MENU = new Color(0x2B2D31);
 

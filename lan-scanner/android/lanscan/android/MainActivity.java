@@ -148,7 +148,10 @@ public final class MainActivity extends Activity {
 	}
 
 	private String devices() {
-		return hosts.size() + (hosts.size() == 1 ? " device" : " devices");
+		int doubtful = 0;
+		for (Host h : hosts) if (h.doubt != null) doubtful++;
+		int n = hosts.size() - doubtful;
+		return n + (n == 1 ? " device" : " devices") + (doubtful == 0 ? "" : " and " + doubtful + " doubtful");
 	}
 
 	private void showCount(Lan lan, boolean done) {
@@ -220,7 +223,7 @@ public final class MainActivity extends Activity {
 		TextView title = new TextView(this); // the standard one cuts off after two lines
 		title.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium);
 		title.setPadding(dp(24), dp(20), dp(24), dp(8));
-		title.setText((host.name == null ? host.address() : host.name) + "\n" + host.pingText() + "\n" + host.system.text());
+		title.setText((host.name == null ? host.address() : host.name) + "\n" + host.pingText() + "\n" + (host.doubt == null ? host.system.text() : host.doubt));
 		new AlertDialog.Builder(this).setCustomTitle(title)
 			.setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run()).show();
 	}
@@ -288,6 +291,7 @@ public final class MainActivity extends Activity {
 			List<String> details = new ArrayList<>();
 			if (h.name != null) details.add(h.address());
 			if (h.self) details.add("This device");
+			if (h.doubt != null) details.add("Maybe not a real device");
 			details.add(h.maker);
 			if (!h.ports.isEmpty()) details.add(h.services());
 			if (h.mac != null) details.add(h.mac);
@@ -296,6 +300,7 @@ public final class MainActivity extends Activity {
 			title.setText(h.name == null ? h.address() : h.name);
 			((GradientDrawable) title.getCompoundDrawablesRelative()[0]).setColor(0xFF000000 | h.ping.speed().rgb);
 			title.setContentDescription(title.getText() + ", " + h.pingText());
+			row.setAlpha(h.doubt == null ? 1 : 0.6f);
 			TextView detail = (TextView) texts.getChildAt(1);
 			LogoView logo = (LogoView) row.getChildAt(1);
 			logo.show(h.system.type, title.getCurrentTextColor());

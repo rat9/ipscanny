@@ -61,7 +61,8 @@ public final class Main {
 		}).start();
 		end.await();
 		synchronized (hosts) { System.out.print(Csv.write(hosts.values())); }
-		System.err.printf("%d devices in %.1f s%n", hosts.size(), (System.nanoTime() - start) / 1e9);
+		long doubtful = hosts.values().stream().filter(h -> h.doubt != null).count();
+		System.err.printf("%d devices and %d doubtful in %.1f s%n", hosts.size() - doubtful, doubtful, (System.nanoTime() - start) / 1e9);
 		if (failure[0] == null) return 0;
 		System.err.println("Scan failed: " + failure[0]);
 		return 1;

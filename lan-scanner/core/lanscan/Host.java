@@ -17,8 +17,10 @@ public final class Host {
 	public final SystemType.Guess system;
 	public final List<Integer> ports;
 	public final boolean self;
+	/** Null for a real device. Otherwise says why there may be none: some routers answer ARP for addresses that nobody uses. */
+	public final String doubt;
 
-	public Host(int ip, String name, String mac, String maker, Ping ping, SystemType.Guess system, List<Integer> ports, boolean self) {
+	public Host(int ip, String name, String mac, String maker, Ping ping, SystemType.Guess system, List<Integer> ports, boolean self, String doubt) {
 		this.ip = ip;
 		this.name = name;
 		this.mac = mac;
@@ -27,6 +29,7 @@ public final class Host {
 		this.system = system;
 		this.ports = Collections.unmodifiableList(new ArrayList<>(ports));
 		this.self = self;
+		this.doubt = doubt;
 	}
 
 	public String address() {

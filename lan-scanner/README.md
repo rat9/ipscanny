@@ -39,6 +39,13 @@ It shows how fast the device answered a ping: green under 20 ms, yellow 20 to 10
 gray if it was found another way but does not answer pings. A slow ping is repeated and the fastest of 3 counts.
 Point at the address to see the time (on Android: tap the device).
 
+## Doubtful rows
+
+Some routers answer for addresses that nobody uses, so an address can seem taken without a device behind it. A row is
+faint and marked "maybe not a real device" if it shares its hardware address with another row and the address itself
+answers nothing: no ping, no port (not even "closed"), no name question and no announcement. It is not hidden,
+because a sleeping device behind a Wi-Fi extender can look the same. Doubtful rows are counted separately.
+
 ## The logo
 
 It shows the system that a device probably runs: Windows, Apple, Android or Linux. Where the kind of device says more,
