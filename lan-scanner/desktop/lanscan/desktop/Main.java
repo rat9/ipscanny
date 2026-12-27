@@ -1,8 +1,10 @@
 // LAN Scanner - derived from Angry IP Scanner (https://angryip.org). Licensed under GPLv2, see LICENSE.
 package lanscan.desktop;
 
+import lanscan.Defaults;
 import lanscan.Discovery;
 import lanscan.Host;
+import lanscan.KernelArpDiscovery;
 import lanscan.Lan;
 import lanscan.Scan;
 
@@ -33,8 +35,12 @@ public final class Main {
 		});
 	}
 
-	static Discovery discovery() {
-		return WINDOWS ? new WindowsDiscovery() : new LinuxDiscovery();
+	static Scan scan(Lan lan, Scan.Listener listener) {
+		return new Scan(lan, discovery(), listener).self(SystemInfo.hostName(), null).dnsServers(SystemInfo.dnsServers());
+	}
+
+	private static Discovery discovery() {
+		return WINDOWS ? new WindowsDiscovery() : new KernelArpDiscovery(Defaults.THREADS);
 	}
 
 	/** Scans the main network and prints the result, for use without a desktop. */
@@ -50,7 +56,7 @@ public final class Main {
 		CountDownLatch end = new CountDownLatch(1);
 		Exception[] failure = new Exception[1];
 		long start = System.nanoTime();
-		new Scan(lan, discovery(), new Scan.Listener() {
+		scan(lan, new Scan.Listener() {
 			@Override public void onHost(Host host) {
 				synchronized (hosts) { hosts.put(host.ip & 0xFFFFFFFFL, host); }
 			}

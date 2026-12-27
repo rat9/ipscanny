@@ -29,8 +29,8 @@ import java.util.Objects;
 
 /** The whole program: pick a network, press Scan, read the list. */
 final class Window extends JFrame {
-	private static final String[] COLUMNS = {"IP address", "Name", "Maker", "Services", "Ping", "Hardware address"};
-	private static final int[] WIDTHS = {120, 210, 210, 160, 60, 140};
+	private static final String[] COLUMNS = {"IP address", "Maker", "Name", "Services", "Ping", "TTL", "Answers to", "Hardware address"};
+	private static final int[] WIDTHS = {105, 200, 190, 150, 55, 40, 135, 135};
 
 	private final JComboBox<Lan> networks = new JComboBox<>();
 	private final JButton scanButton = new JButton("Scan");
@@ -38,7 +38,13 @@ final class Window extends JFrame {
 	private final JProgressBar progress = new JProgressBar();
 	private final JLabel status = new JLabel(" ");
 	private final Model model = new Model();
-	private final JTable table = new JTable(model);
+	private final JTable table = new JTable(model) {
+		@Override public JToolTip createToolTip() {
+			JToolTip tip = super.createToolTip();
+			tip.putClientProperty("html.disable", Boolean.TRUE); // names come from other devices
+			return tip;
+		}
+	};
 
 	private Scan scan;
 	private long startedAt;
@@ -67,8 +73,9 @@ final class Window extends JFrame {
 		table.getTableHeader().setReorderingAllowed(false);
 		TableRowSorter<Model> sorter = new TableRowSorter<>(model);
 		sorter.setComparator(0, Comparator.comparing((Host h) -> h.ip & 0xFFFFFFFFL));
-		sorter.setComparator(4, Comparator.comparingInt((Host h) -> h.pingMs < 0 ? Integer.MAX_VALUE : h.pingMs));
-		for (int i : new int[] {1, 2, 3, 5}) {
+		sorter.setComparator(4, Comparator.comparingInt((Host h) -> h.ping.answered() ? h.ping.ms : Integer.MAX_VALUE));
+		sorter.setComparator(5, Comparator.comparingInt((Host h) -> h.ping.ttl < 0 ? Integer.MAX_VALUE : h.ping.ttl));
+		for (int i : new int[] {1, 2, 3, 6, 7}) {
 			int column = i;
 			// devices without a value go last instead of first
 			sorter.setComparator(i, Comparator.comparing((Host h) -> {
@@ -111,7 +118,7 @@ final class Window extends JFrame {
 			@Override public void windowActivated(WindowEvent e) { if (scan == null) refreshNetworks(); }
 		});
 
-		setSize(920, 560);
+		setSize(1060, 560);
 		setMinimumSize(new Dimension(560, 300));
 		setLocationRelativeTo(null);
 		refreshNetworks();
@@ -168,7 +175,7 @@ final class Window extends JFrame {
 			}
 		};
 		try {
-			current[0] = new Scan(lan, Main.discovery(), listener);
+			current[0] = Main.scan(lan, listener);
 			scan = current[0];
 			scan.start();
 		}
@@ -335,13 +342,16 @@ final class Window extends JFrame {
 
 		CellRenderer(int column) {
 			this.column = column;
-			if (column == 4) setHorizontalAlignment(RIGHT);
+			if (column == 4 || column == 5) setHorizontalAlignment(RIGHT);
 			putClientProperty("html.disable", Boolean.TRUE); // names come from other devices
 		}
 
 		@Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int col) {
 			super.getTableCellRendererComponent(t, Model.text((Host) value, column), selected, false, row, col);
 			setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+			String text = getText();
+			// long texts are cut off in the column, so show them in full
+			setToolTipText(column == 5 ? ((Host) value).ttlHint() : text.isEmpty() ? null : text);
 			return this;
 		}
 	}
@@ -352,10 +362,12 @@ final class Window extends JFrame {
 		static String text(Host h, int column) {
 			switch (column) {
 				case 0: return h.address();
-				case 1: return Objects.toString(h.name, "") + (h.self ? h.name == null ? "This device" : "  (this device)" : "");
-				case 2: return Objects.toString(h.vendor, "");
+				case 2: return Objects.toString(h.name, "") + (h.self ? h.name == null ? "This device" : "  (this device)" : "");
+				case 1: return h.maker;
 				case 3: return h.services();
 				case 4: return h.self ? "" : h.pingText();
+				case 5: return h.ttlText();
+				case 6: return h.answers;
 				default: return Objects.toString(h.mac, "");
 			}
 		}

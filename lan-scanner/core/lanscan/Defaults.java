@@ -22,14 +22,29 @@ public final class Defaults {
 	/** Reverse DNS has no timeout of its own, so give up waiting after this long. */
 	public static final int DNS_TIMEOUT_MS = 4000;
 
-	public static final int[] PORTS = {22, 80, 443, 445, 3389, 8080, 9100};
+	/** Always checked, also on addresses that seem dead. */
+	public static final int[] PORTS = {21, 22, 23, 80, 443, 445, 554, 3389, 5900, 8080, 8443, 9100};
+	/** Only iPhones and iPads have this one open. It is not shown, but it gives their maker away. */
+	static final int APPLE_PORT = 62078;
+	/** At most this many addresses have their ports checked at once: each needs one connection per port. */
+	public static final int DEAD_HOST_THREADS = 128;
+
+	public static int[] allPorts() {
+		int[] all = java.util.Arrays.copyOf(PORTS, PORTS.length + 1);
+		all[PORTS.length] = APPLE_PORT;
+		return all;
+	}
 
 	static String serviceName(int port) {
 		switch (port) {
+			case 21: return "FTP";
 			case 22: return "SSH";
-			case 80: case 443: case 8080: return "Web";
+			case 23: return "Telnet";
+			case 80: case 443: case 8080: case 8443: return "Web";
 			case 445: return "File sharing";
+			case 554: return "Camera";
 			case 3389: return "Remote Desktop";
+			case 5900: return "VNC";
 			case 9100: return "Printer";
 			default: return String.valueOf(port);
 		}

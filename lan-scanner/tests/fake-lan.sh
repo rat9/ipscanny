@@ -3,7 +3,8 @@
 #   ip netns exec scanner <command>
 # "down" removes it again.
 set -e
-down() { for n in $(ip netns list | awk '/^(scanner|sw|dev[0-9]+)/{print $1}'); do ip netns del $n; done; }
+down() { for n in $(ip netns list | awk '/^dev[0-9]+/{print $1}'); do ip netns pids $n | xargs -r kill; done
+	for n in $(ip netns list | awk '/^(scanner|sw|dev[0-9]+)/{print $1}'); do ip netns del $n; done; }
 [ "$1" = down ] && { down; exit; }
 down
 ip netns add sw; ip -n sw link add br0 type bridge; ip -n sw link set br0 up
@@ -20,4 +21,19 @@ attach dev1 192.168.77.1/24 00:00:0c:11:22:33     # router with a web page
 attach dev2 192.168.77.20/24 00:11:32:aa:bb:cc    # answers pings only
 attach dev3 192.168.77.21/24 da:11:32:aa:bb:cc    # tablet: ignores pings
 attach dev4 192.168.77.254/24 00:80:77:01:02:03   # ssh and printer port
+attach dev5 192.168.77.60/24 06:aa:bb:cc:dd:05    # TV with a random address that introduces itself over UPnP
+attach dev6 192.168.77.61/24 06:aa:bb:cc:dd:06    # iPhone with a random address: only port 62078
+attach dev7 192.168.77.62/24 06:aa:bb:cc:dd:07    # random address, only the router knows its name
+attach dev8 192.168.77.63/24 8c:1f:64:ff:81:23    # small maker (MA-S block)
+attach dev9 192.168.77.64/24 06:aa:bb:cc:dd:09    # Mac with a random address, over mDNS
+ip netns exec dev5 python3 "$(dirname "$0")/fake-names.py" upnp >/dev/null 2>&1 &
+ip netns exec dev9 python3 "$(dirname "$0")/fake-names.py" apple >/dev/null 2>&1 &
+ip netns exec dev2 python3 "$(dirname "$0")/fake-names.py" netbios >/dev/null 2>&1 &
+ip netns exec dev3 python3 "$(dirname "$0")/fake-names.py" mdns >/dev/null 2>&1 &
+ip netns exec dev6 python3 "$(dirname "$0")/fake-names.py" port 62078 >/dev/null 2>&1 &
+ip netns exec dev1 python3 "$(dirname "$0")/fake-names.py" port 21 >/dev/null 2>&1 &
+ip netns exec dev1 python3 "$(dirname "$0")/fake-names.py" dns >/dev/null 2>&1 &
+ip netns exec dev6 python3 "$(dirname "$0")/fake-names.py" llmnr >/dev/null 2>&1 &
+# a virtual adapter that must not be picked over eth0
+ip -n scanner link add docker0 type veth peer name dk1; ip -n scanner link set dk1 up; ip -n scanner addr add 172.17.0.1/16 dev docker0; ip -n scanner link set docker0 up
 ip netns exec dev3 sh -c 'echo 1 > /proc/sys/net/ipv4/icmp_echo_ignore_all'

@@ -9,11 +9,11 @@ final class Csv {
 	private Csv() {}
 
 	static String write(Collection<Host> hosts) {
-		StringBuilder s = new StringBuilder("IP address,Name,Maker,Hardware address,Ping (ms),Open ports\r\n");
+		StringBuilder s = new StringBuilder("IP address,Name,Maker,Hardware address,Ping (ms),TTL,Answers to,Open ports\r\n");
 		for (Host h : hosts) {
 			StringBuilder ports = new StringBuilder();
 			for (int p : h.ports) ports.append(ports.length() == 0 ? "" : " ").append(p);
-			row(s, h.address(), h.name, h.vendor, h.mac, h.pingMs < 0 ? "" : String.valueOf(h.pingMs), ports.toString());
+			row(s, h.address(), h.name, h.maker, h.mac, h.ping.answered() ? String.valueOf(h.ping.ms) : "", h.ttlText(), h.answers, ports.toString());
 		}
 		return s.toString();
 	}

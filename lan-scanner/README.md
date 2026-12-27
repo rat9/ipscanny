@@ -17,20 +17,37 @@ Double-click a device (on Android: tap it) to open its web page. Right-click for
 |---|---|
 | IP range, random and file feeders | The private network this device is on. Public addresses cannot be scanned. |
 | Very large ranges | At most a /22 (1022 addresses) around this device |
-| Pinging method | Windows and Linux: ARP. Android: ping and common ports |
-| Ping count and timeout | ARP: up to the system. Android: 2 rounds of 1 second |
+| Which range | The network of the primary card, the one that leads to the internet. Others can be picked from the list. |
+| Pinging method | All that fit a local network, together: ARP, ICMP ping, TCP and UDP. The list shows which ones each device answered, and the TTL. |
+| Ping count and timeout | ARP: up to the system. The others: once, 1 second |
+| Scan dead hosts | Always on: their ports are checked too. Only devices that answer something are listed. |
 | Threads and delay | 256 on computers, 100 on phones, no delay |
-| Ports | 22, 80, 443, 445, 3389, 8080, 9100, 1 second timeout |
-| Name lookup | DNS, mDNS and NetBIOS at the same time, first in that order wins |
+| Ports | Always checked: 21 FTP, 22 SSH, 23 Telnet, 80/443/8080/8443 web, 445 file sharing, 554 camera, 3389 Remote Desktop, 5900 VNC, 9100 printer. 1 second timeout |
+| Name lookup | Local DNS (also when its reverse entry is incomplete), mDNS, LLMNR, NetBIOS and UPnP, all at the same time; the first in that order wins |
 | Dead hosts, columns, fetchers, openers, plugins | Gone |
 
 These values are in `core/lanscan/Defaults.java` and the `Discovery` classes.
 
+## Who made it?
+
+The maker is looked up in this order:
+
+1. The built-in list of all public IEEE registrations, including those of small makers. No internet needed.
+2. What the device says about itself over UPnP or mDNS.
+3. For registrations newer than the list: [maclookup.app](https://maclookup.app). Only the first half of the
+   hardware address is sent, which identifies the maker and not the device.
+4. A guess, marked "(likely)", from the device's name or from a port that only iPhones and iPads have open.
+
+Phones and laptops often use a random hardware address. If such a device also says nothing about itself,
+nobody can tell its maker, and the list shows "Hidden (random address)".
+
+`tools/update-makers.py` refreshes the built-in list.
+
 ## Limits
 
-- Android hides hardware addresses from apps, so the maker is only shown for devices that tell it themselves over NetBIOS.
-- On Android, a device that ignores pings and drops all connections stays invisible.
-- On Linux, a device that left less than about half a minute ago can still be listed.
+- On Android, hardware addresses are only visible because the app targets Android 10. Do not raise
+  `targetSdkVersion`: from 30 on, Android hides them and most makers with them. Google Play does not accept such an app.
+- On Linux and Android, a device that left less than about half a minute ago can still be listed.
 - IPv4 only.
 
 ## Code

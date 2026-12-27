@@ -1,9 +1,14 @@
 // LAN Scanner - derived from Angry IP Scanner (https://angryip.org). Licensed under GPLv2, see LICENSE.
 package lanscan;
 
+import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -24,8 +29,12 @@ public final class Scan {
 	private final Discovery discovery;
 	private final Listener listener;
 	private final ExecutorService details, dns;
+	private final Map<Integer, Building> found = new ConcurrentHashMap<>();
+	private volatile Announcements announcements;
 	private volatile boolean stopped, ended;
 	private Thread main;
+	private String ownName, ownMaker;
+	private final java.util.Set<Integer> dnsServers = new java.util.LinkedHashSet<>();
 
 	public Scan(Lan lan, Discovery discovery, Listener listener) {
 		this.lan = lan;
@@ -39,6 +48,20 @@ public final class Scan {
 		this.details = Executors.newFixedThreadPool(128, daemon);
 		// separate, so that a router with broken DNS cannot hold up everything else
 		this.dns = Executors.newFixedThreadPool(64, daemon);
+	}
+
+	/** What the system knows about this device; null where unknown. */
+	public Scan self(String name, String maker) {
+		ownName = name;
+		ownMaker = maker;
+		return this;
+	}
+
+	/** Adds servers to ask for names. Public ones are left out: they cannot know the names on this network. */
+	public Scan dnsServers(Iterable<InetAddress> servers) {
+		for (InetAddress a : servers)
+			if (a instanceof Inet4Address && (a.isLoopbackAddress() || Lan.isPrivate(Lan.toInt(a)))) dnsServers.add(Lan.toInt(a));
+		return this;
 	}
 
 	public synchronized Scan start() {
@@ -61,10 +84,12 @@ public final class Scan {
 			List<Integer> targets = lan.targets();
 			AtomicInteger done = new AtomicInteger();
 			listener.onProgress(0, targets.size());
-			inspect(lan.self, ownMac(), 0, true);
+			dnsServers.add((lan.self & Lan.mask(lan.prefix)) + 1); // usually the router, which knows names even if another DNS is set
+			announcements = announcements();
+			inspect(lan.self, ownMac(), Ping.NONE, true);
 			discovery.discover(lan, targets, new Discovery.Sink() {
-				@Override public void found(int ip, String mac, int pingMs) {
-					if (!stopped) inspect(ip, mac, pingMs, false);
+				@Override public void found(int ip, String mac, Ping ping) {
+					if (!stopped) inspect(ip, mac, ping, false);
 				}
 				@Override public void finished(int ip) {
 					int n = done.incrementAndGet();
@@ -75,6 +100,7 @@ public final class Scan {
 			dns.shutdown();
 			details.awaitTermination(30, TimeUnit.SECONDS);
 			dns.awaitTermination(Defaults.DNS_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			for (Building b : found.values()) b.complete();
 		}
 		catch (InterruptedException e) {
 			// stopped by the user
@@ -83,25 +109,40 @@ public final class Scan {
 			error = e;
 		}
 		ended = true;
+		if (announcements != null) announcements.close();
 		details.shutdownNow();
 		dns.shutdownNow();
 		listener.onEnd(stopped, stopped ? null : error);
 	}
 
+	private Announcements announcements() {
+		try {
+			return new Announcements(lan, details, ip -> {
+				Building b = found.get(ip);
+				if (b != null) b.publish();
+			});
+		}
+		catch (IOException e) {
+			return null; // without multicast, only the hardware addresses tell the maker
+		}
+	}
+
 	private String ownMac() {
-		try { return lan.nic == null ? null : Vendors.formatMac(lan.nic.getHardwareAddress()); }
+		try { return lan.nic == null ? null : Lan.formatMac(lan.nic.getHardwareAddress()); }
 		catch (Exception e) { return null; }
 	}
 
 	/** Shows the device at once, then fills in its details as they arrive. */
-	private void inspect(int ip, String mac, int pingMs, boolean self) {
-		Building b = new Building(ip, mac, pingMs, self);
+	private void inspect(int ip, String mac, Ping ping, boolean self) {
+		Building b = new Building(ip, mac, ping, self);
+		found.put(ip, b);
 		b.publish();
 		try {
-			dns.execute(() -> b.dns(quietly(() -> Names.dns(ip))));
-			details.execute(() -> b.mdns(quietly(() -> Names.mdns(lan, ip))));
+			details.execute(b::lookUpOnline);
+			dns.execute(() -> b.dns(quietly(() -> Names.dns(ip, dnsServers))));
+			details.execute(() -> b.multicast(quietly(() -> Names.multicast(lan, ip))));
 			details.execute(() -> b.netBios(quietly(() -> Names.netBios(ip))));
-			details.execute(() -> b.ports(quietly(() -> TcpProbe.run(ip, Defaults.PORTS, Defaults.PORT_TIMEOUT_MS, false).open)));
+			details.execute(() -> b.ports(quietly(() -> PortProbe.run(ip, Defaults.allPorts(), Defaults.PORT_TIMEOUT_MS, false))));
 		}
 		catch (java.util.concurrent.RejectedExecutionException e) {
 			// the scan was stopped meanwhile
@@ -116,32 +157,93 @@ public final class Scan {
 	}
 
 	private final class Building {
-		final int ip, pingMs;
-		final boolean self;
-		String mac, dns, mdns, netBios;
+		final int ip;
+		final Ping ping;
+		final boolean self, arp;
+		String mac, dns, multicast, netBios, online;
+		boolean applePort, tcp, udp, complete;
 		List<Integer> ports = Collections.emptyList();
 
-		Building(int ip, String mac, int pingMs, boolean self) {
+		Building(int ip, String mac, Ping ping, boolean self) {
 			this.ip = ip;
 			this.mac = mac;
-			this.pingMs = pingMs;
+			this.ping = ping;
+			this.arp = mac != null;
 			this.self = self;
 		}
 
 		synchronized void dns(String name) { if (name != null) { dns = Names.clean(name); publish(); } }
-		synchronized void mdns(String name) { if (name != null) { mdns = name; publish(); } }
+		synchronized void multicast(String name) { if (name != null) { multicast = name; publish(); } }
 		synchronized void netBios(Names.NetBios n) {
 			if (n == null) return;
 			netBios = n.name;
-			if (mac == null) mac = n.mac;
+			if (mac == null && n.mac != null) {
+				mac = n.mac;
+				try { details.execute(this::lookUpOnline); }
+				catch (java.util.concurrent.RejectedExecutionException e) { /* the scan is ending */ }
+			}
 			publish();
 		}
-		synchronized void ports(List<Integer> open) { if (open != null && !open.isEmpty()) { ports = new ArrayList<>(open); publish(); } }
+		synchronized void ports(PortProbe probe) {
+			if (probe == null) return;
+			tcp = probe.tcp;
+			udp = probe.udp;
+			ports = new ArrayList<>(probe.open);
+			applePort = ports.remove((Integer) Defaults.APPLE_PORT);
+			publish();
+		}
+
+		/** Runs in the background; the device is already on the screen. */
+		void lookUpOnline() {
+			String address = mac;
+			if (address == null || Makers.find(address) != null) return;
+			String answer = quietly(() -> Makers.findOnline(address));
+			if (answer == null) return;
+			synchronized (this) { online = answer; }
+			publish();
+		}
+
+		/** Everything that could name the maker has been tried. */
+		synchronized void complete() {
+			complete = true;
+			publish();
+		}
+
+		/** The most reliable source wins; a guess is marked as one. */
+		private String maker(String name) {
+			String maker = Makers.find(mac);
+			if (maker == null && announcements != null) maker = announcements.maker(ip);
+			if (maker == null) maker = online;
+			if (maker == null && self) maker = ownMaker;
+			if (maker != null) return maker;
+			String guess = applePort ? "Apple" : Makers.guessFromName(name);
+			if (guess != null) return guess + " (likely)";
+			if (!complete) return "Looking up\u2026";
+			if (mac == null) return "Unknown (no hardware address)";
+			return Makers.isRandom(mac) ? "Hidden (random address)" : "Unknown (not registered)";
+		}
+
+		private String name() {
+			Announcements a = announcements;
+			String[] byReliability = {self ? ownName : null, dns, multicast, a == null ? null : a.hostName(ip), netBios, a == null ? null : a.friendlyName(ip)};
+			for (String name : byReliability) if (name != null && !name.isEmpty()) return name;
+			return null;
+		}
+
+		private String answers() {
+			if (self) return "";
+			List<String> list = new ArrayList<>();
+			if (arp) list.add("ARP");
+			if (ping.answered()) list.add("Ping");
+			if (tcp) list.add("TCP");
+			if (udp) list.add("UDP");
+			return String.join(", ", list);
+		}
 
 		synchronized void publish() {
 			if (stopped || ended) return;
-			String name = dns != null ? dns : mdns != null ? mdns : netBios;
-			listener.onHost(new Host(ip, name, mac, Vendors.find(mac), pingMs, ports, self));
+			String name = name();
+			listener.onHost(new Host(ip, name, mac, maker(name), ping, answers(), ports, self));
 		}
 	}
 }

@@ -81,6 +81,19 @@ public final class Lan {
 		return (ip >>> 24) + "." + (ip >> 16 & 0xFF) + "." + (ip >> 8 & 0xFF) + "." + (ip & 0xFF);
 	}
 
+	/** @return e.g. "3C:5A:B4:01:02:03", or null if there is no real address */
+	public static String formatMac(byte[] mac) {
+		if (mac == null || mac.length != 6) return null;
+		StringBuilder s = new StringBuilder();
+		int any = 0;
+		for (byte b : mac) {
+			any |= b;
+			if (s.length() > 0) s.append(':');
+			s.append(String.format(Locale.ROOT, "%02X", b & 0xFF));
+		}
+		return any == 0 ? null : s.toString();
+	}
+
 	public static int toInt(InetAddress address) {
 		byte[] b = address.getAddress();
 		return (b[0] & 0xFF) << 24 | (b[1] & 0xFF) << 16 | (b[2] & 0xFF) << 8 | (b[3] & 0xFF);

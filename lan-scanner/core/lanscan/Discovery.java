@@ -6,8 +6,8 @@ import java.util.List;
 /** Finds which addresses are in use. Each platform has its own most reliable way. */
 public interface Discovery {
 	interface Sink {
-		/** @param mac may be null if the platform does not reveal it; pingMs is -1 if unknown */
-		void found(int ip, String mac, int pingMs);
+		/** @param mac as learned over ARP, or null if the platform does not reveal it */
+		void found(int ip, String mac, Ping ping);
 		/** Called once for every address when its fate is known. */
 		void finished(int ip);
 	}

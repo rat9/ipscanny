@@ -12,16 +12,15 @@
 #           KEYSTORE, KEYSTORE_PASS signing key; updates only install over a version signed with the same key
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.0
+VERSION=1.1
 OUT=$PWD/build/out
-RES=../resources
 mkdir -p "$OUT"
 
 desktop() {
 	local W=$PWD/build/desktop
 	rm -rf "$W"; mkdir -p "$W/classes" "$W/icons"
 	javac --release 21 -encoding UTF-8 -cp "$JNA" -d "$W/classes" core/lanscan/*.java desktop/lanscan/desktop/*.java
-	cp $RES/mac-vendors.txt "$W/classes/"
+	cp core-res/makers.txt "$W/classes/"
 	# JNA is used on Windows only, so its other native libraries are left out
 	(cd "$W/classes" && unzip -qo "$JNA" 'com/sun/jna/*.class' 'com/sun/jna/win32-x86-64/*' 'com/sun/jna/ptr/*' 'com/sun/jna/win32/*' 'com/sun/jna/internal/*')
 	jar --create --file "$W/lanscanner.jar" --main-class lanscan.desktop.Main -C "$W/classes" .
@@ -37,7 +36,7 @@ desktop() {
 		local home=$JDK_LINUX dir="$W/$os/LAN Scanner"
 		[ $os = linux ] || home=$JDK_WINDOWS
 		mkdir -p "$dir"
-		"$JDK_LINUX/bin/jlink" --module-path "$home/jmods" --add-modules java.desktop,java.logging,jdk.unsupported \
+		"$JDK_LINUX/bin/jlink" --module-path "$home/jmods" --add-modules java.desktop,java.logging,jdk.unsupported,jdk.crypto.ec \
 			--strip-debug --no-header-files --no-man-pages --compress zip-6 --output "$dir/runtime"
 		cp "$W/lanscanner.jar" ../LICENSE README.md "$dir/"
 	done
@@ -55,8 +54,8 @@ android() {
 	aapt2 link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml -o "$W/app.apk" "$W/res.zip"
 	javac --release 11 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d "$W/classes" core/lanscan/*.java android/lanscan/android/*.java
 	java -cp "$R8" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')
-	cp $RES/mac-vendors.txt "$W/dex/"
-	(cd "$W/dex" && zip -q ../app.apk classes.dex mac-vendors.txt)
+	cp core-res/makers.txt "$W/dex/"
+	(cd "$W/dex" && zip -q ../app.apk classes.dex makers.txt)
 	zipalign -f 4 "$W/app.apk" "$apk"
 	[ -z "${KEYSTORE:-}" ] || apksigner sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS "$apk"
 	rm -f "$apk.idsig"

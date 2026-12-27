@@ -11,7 +11,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
-/** Three ways to learn a device's name: the router's DNS, mDNS (Apple, Linux, IoT) and NetBIOS (Windows, NAS). */
+/** Ways to learn a device's name: the local DNS, mDNS (Apple, Linux, IoT), LLMNR (Windows) and NetBIOS (Windows, NAS). */
 final class Names {
 	private Names() {}
 
@@ -19,22 +19,43 @@ final class Names {
 		String name, mac;
 	}
 
-	static String dns(int ip) {
+	/**
+	 * @param servers local DNS servers. They are asked directly, because the system's own lookup hides a name
+	 *                unless the reverse is also set up correctly, which it often is not on home routers.
+	 */
+	static String dns(int ip, java.util.Collection<Integer> servers) {
+		byte[] query = dnsQuery(ip & 0xFFFF, reverse(ip), true);
+		for (int server : servers) {
+			try (DatagramSocket socket = new DatagramSocket()) {
+				InetAddress address = Lan.toAddress(server);
+				socket.send(new DatagramPacket(query, query.length, address, 53));
+				byte[] reply = receive(socket, address, Defaults.NAME_TIMEOUT_MS);
+				String name = reply == null ? null : parsePtr(reply, ip & 0xFFFF);
+				if (name != null) return name;
+			}
+			catch (IOException ignored) { /* try the next one */ }
+		}
 		InetAddress address = Lan.toAddress(ip);
 		String name = address.getCanonicalHostName();
 		return name.equals(address.getHostAddress()) ? null : name;
 	}
 
-	/** Asks "what is the name of this address?" both on the multicast group and at the device itself. */
-	static String mdns(Lan lan, int ip) throws IOException {
-		String question = (ip & 0xFF) + "." + (ip >> 8 & 0xFF) + "." + (ip >> 16 & 0xFF) + "." + (ip >>> 24) + ".in-addr.arpa";
+	private static String reverse(int ip) {
+		return (ip & 0xFF) + "." + (ip >> 8 & 0xFF) + "." + (ip >> 16 & 0xFF) + "." + (ip >>> 24) + ".in-addr.arpa";
+	}
+
+	/** Asks "what is the name of this address?" over mDNS and LLMNR, on their groups and at the device itself. */
+	static String multicast(Lan lan, int ip) throws IOException {
 		int id = ip & 0xFFFF;
-		byte[] query = dnsQuery(id, question);
+		byte[] query = dnsQuery(id, reverse(ip), false);
 		InetAddress device = Lan.toAddress(ip);
 		try (MulticastSocket socket = new MulticastSocket()) {
 			if (lan.nic != null) socket.setNetworkInterface(lan.nic);
 			socket.setTimeToLive(1);
-			try { socket.send(new DatagramPacket(query, query.length, InetAddress.getByName("224.0.0.251"), 5353)); }
+			try {
+				socket.send(new DatagramPacket(query, query.length, InetAddress.getByName("224.0.0.251"), 5353));
+				socket.send(new DatagramPacket(query, query.length, InetAddress.getByName("224.0.0.252"), 5355));
+			}
 			catch (IOException ignored) { /* multicast may be off; the direct question can still work */ }
 			socket.send(new DatagramPacket(query, query.length, device, 5353));
 			byte[] reply = receive(socket, device, Defaults.NAME_TIMEOUT_MS);
@@ -42,9 +63,9 @@ final class Names {
 		}
 	}
 
-	static byte[] dnsQuery(int id, String name) {
+	static byte[] dnsQuery(int id, String name, boolean recursive) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
-		byte[] header = {(byte) (id >> 8), (byte) id, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0};
+		byte[] header = {(byte) (id >> 8), (byte) id, (byte) (recursive ? 1 : 0), 0, 0, 1, 0, 0, 0, 0, 0, 0};
 		out.write(header, 0, header.length);
 		for (String part : name.split("\\.")) {
 			byte[] b = part.getBytes(StandardCharsets.UTF_8);
@@ -58,26 +79,57 @@ final class Names {
 
 	/** @return the first PTR answer, or null if the packet is something else or is malformed */
 	static String parsePtr(byte[] p, int id) {
+		if (p.length < 12 || u16(p, 0) != id && u16(p, 0) != 0) return null;
+		for (Record r : records(p))
+			if (r.type == 12) return r.target.isEmpty() ? null : r.target;
+		return null;
+	}
+
+	/** One entry of a DNS answer. */
+	static final class Record {
+		String name, target;
+		int type, address;
+		private final java.util.Map<String, String> texts = new java.util.HashMap<>();
+
+		/** @return the value of "key=value" in a TXT record, or null if absent or empty */
+		String text(String key) {
+			String value = texts.get(key.toLowerCase(java.util.Locale.ROOT));
+			return value == null || value.isEmpty() ? null : value;
+		}
+	}
+
+	/** Reads all records of a DNS answer, as far as the packet is well-formed. */
+	static java.util.List<Record> records(byte[] p) {
+		java.util.List<Record> result = new java.util.ArrayList<>();
 		try {
-			if (u16(p, 0) != id && u16(p, 0) != 0) return null;
-			if ((p[2] & 0x80) == 0) return null;
+			if ((p[2] & 0x80) == 0) return result;
 			int pos = 12;
 			for (int i = 0, n = u16(p, 4); i < n; i++) pos = skipName(p, pos) + 4;
-			for (int i = 0, n = u16(p, 6); i < n; i++) {
+			for (int i = 0, n = u16(p, 6) + u16(p, 8) + u16(p, 10); i < n; i++) {
+				Record r = new Record();
+				r.name = readName(p, pos);
 				pos = skipName(p, pos);
-				int type = u16(p, pos), length = u16(p, pos + 8);
+				r.type = u16(p, pos);
+				int length = u16(p, pos + 8);
 				pos += 10;
-				if (type == 12) {
-					String name = readName(p, pos);
-					return name.isEmpty() ? null : name;
+				if (r.type == 12) r.target = readName(p, pos);
+				if (r.type == 33) r.target = readName(p, pos + 6);
+				if (r.type == 1 && length == 4) r.address = u16(p, pos) << 16 | u16(p, pos + 2);
+				if (r.type == 16) {
+					for (int at = pos; at < pos + length; at += (p[at] & 0xFF) + 1) {
+						String text = new String(p, at + 1, p[at] & 0xFF, StandardCharsets.UTF_8);
+						int equals = text.indexOf('=');
+						if (equals > 0) r.texts.put(text.substring(0, equals).toLowerCase(java.util.Locale.ROOT), clean(text.substring(equals + 1)));
+					}
 				}
+				result.add(r);
 				pos += length;
 			}
-			return null;
 		}
 		catch (IndexOutOfBoundsException e) {
-			return null;
+			// keep what was readable
 		}
+		return result;
 	}
 
 	private static int u16(byte[] p, int i) {
@@ -140,7 +192,7 @@ final class Names {
 			boolean group = (p[at + 16] & 0x80) != 0;
 			if (p[at + 15] == 0 && !group) result.name = clean(new String(p, at, 15, StandardCharsets.ISO_8859_1));
 		}
-		if (p.length >= end + 6) result.mac = Vendors.formatMac(Arrays.copyOfRange(p, end, end + 6));
+		if (p.length >= end + 6) result.mac = Lan.formatMac(Arrays.copyOfRange(p, end, end + 6));
 		return result;
 	}
 

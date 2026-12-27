@@ -8,13 +8,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Finds devices by ping and by connecting to common ports. Used on Android, which does not let apps
- * see hardware addresses, and on Linux adapters where the neighbour table is not available.
+ * Finds devices by ping and by connecting to common ports. Used where Linux or Android
+ * does not show the neighbour table; hardware addresses stay unknown then.
  */
 public final class ProbeDiscovery implements Discovery {
-	/** 62078 is answered by iPhones and iPads, which often ignore everything else. */
-	private static final int[] PORTS = {80, 443, 445, 22, 62078};
-
 	private final int threads;
 
 	public ProbeDiscovery(int threads) {
@@ -29,9 +26,9 @@ public final class ProbeDiscovery implements Discovery {
 				jobs.add(pool.submit(() -> {
 					// the second try catches phones that were asleep during the first one
 					for (int attempt = 0; attempt < 2; attempt++) {
-						int ms = PingCommand.ping(ip);
-						if (ms >= 0 || TcpProbe.run(ip, PORTS, Defaults.PING_TIMEOUT_MS / 2, true).answered) {
-							sink.found(ip, null, ms);
+						Ping ping = PingCommand.ping(ip);
+						if (ping.answered() || PortProbe.run(ip, Defaults.allPorts(), Defaults.PING_TIMEOUT_MS / 2, true).answered()) {
+							sink.found(ip, null, ping);
 							break;
 						}
 					}

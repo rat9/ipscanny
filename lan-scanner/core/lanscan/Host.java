@@ -10,18 +10,21 @@ public final class Host {
 	public final int ip;
 	public final String name;
 	public final String mac;
-	public final String vendor;
-	/** Round trip in milliseconds, or -1 when the device did not answer a ping. */
-	public final int pingMs;
+	/** Never empty: says why when the maker cannot be known. */
+	public final String maker;
+	public final Ping ping;
+	/** The ways in which the device answered, e.g. "ARP, Ping, TCP". */
+	public final String answers;
 	public final List<Integer> ports;
 	public final boolean self;
 
-	public Host(int ip, String name, String mac, String vendor, int pingMs, List<Integer> ports, boolean self) {
+	public Host(int ip, String name, String mac, String maker, Ping ping, String answers, List<Integer> ports, boolean self) {
 		this.ip = ip;
 		this.name = name;
 		this.mac = mac;
-		this.vendor = vendor;
-		this.pingMs = pingMs;
+		this.maker = maker;
+		this.ping = ping;
+		this.answers = answers;
 		this.ports = Collections.unmodifiableList(new ArrayList<>(ports));
 		this.self = self;
 	}
@@ -45,10 +48,25 @@ public final class Host {
 		if (ports.contains(80)) return "http://" + address() + "/";
 		if (ports.contains(443)) return "https://" + address() + "/";
 		if (ports.contains(8080)) return "http://" + address() + ":8080/";
+		if (ports.contains(8443)) return "https://" + address() + ":8443/";
 		return null;
 	}
 
 	public String pingText() {
-		return pingMs < 0 ? "" : pingMs == 0 ? "<1 ms" : pingMs + " ms";
+		return !ping.answered() ? "" : ping.ms == 0 ? "<1 ms" : ping.ms + " ms";
+	}
+
+	public String ttlText() {
+		return ping.ttl < 0 ? "" : String.valueOf(ping.ttl);
+	}
+
+	/** What the TTL usually means. It can be changed, so this is no more than a hint. */
+	public String ttlHint() {
+		switch (ping.ttl) {
+			case 64: return "64 is usual for Linux, Android and Apple devices";
+			case 128: return "128 is usual for Windows";
+			case 255: return "255 is usual for network equipment and small devices";
+			default: return null;
+		}
 	}
 }

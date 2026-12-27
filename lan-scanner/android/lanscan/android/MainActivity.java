@@ -29,8 +29,8 @@ import android.widget.Toast;
 
 import lanscan.Defaults;
 import lanscan.Host;
+import lanscan.KernelArpDiscovery;
 import lanscan.Lan;
-import lanscan.ProbeDiscovery;
 import lanscan.Scan;
 
 import java.net.Inet4Address;
@@ -118,7 +118,9 @@ public final class MainActivity extends Activity {
 				});
 			}
 		};
-		current[0] = new Scan(lan, new ProbeDiscovery(Defaults.PHONE_THREADS), listener);
+		current[0] = new Scan(lan, new KernelArpDiscovery(Defaults.PHONE_THREADS), listener).self(android.os.Build.MODEL, android.os.Build.MANUFACTURER);
+		LinkProperties properties = network == null ? null : connectivity().getLinkProperties(network);
+		if (properties != null) current[0].dnsServers(properties.getDnsServers());
 		scan = current[0];
 		scan.start();
 	}
@@ -239,9 +241,11 @@ public final class MainActivity extends Activity {
 			List<String> details = new ArrayList<>();
 			if (h.name != null) details.add(h.address());
 			if (h.self) details.add("This device");
-			if (h.vendor != null && !h.self) details.add(h.vendor);
+			details.add(h.maker);
 			if (!h.ports.isEmpty()) details.add(h.services());
-			if (!h.self && h.pingMs >= 0) details.add(h.pingText());
+			if (!h.self && h.ping.answered()) details.add(h.pingText() + ", TTL " + h.ttlText());
+			if (!h.answers.isEmpty()) details.add("Answers: " + h.answers);
+			if (h.mac != null) details.add(h.mac);
 			((TextView) row.getChildAt(0)).setText(h.name == null ? h.address() : h.name);
 			TextView detail = (TextView) row.getChildAt(1);
 			detail.setText(String.join("  \u00b7  ", details));
