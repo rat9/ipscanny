@@ -217,7 +217,11 @@ public final class MainActivity extends Activity {
 			labels.add("Copy name");
 			actions.add(() -> copy(host.name));
 		}
-		new AlertDialog.Builder(this).setTitle((host.name == null ? host.address() : host.name) + "\n" + host.pingText() + "\n" + host.system.text())
+		TextView title = new TextView(this); // the standard one cuts off after two lines
+		title.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium);
+		title.setPadding(dp(24), dp(20), dp(24), dp(8));
+		title.setText((host.name == null ? host.address() : host.name) + "\n" + host.pingText() + "\n" + host.system.text());
+		new AlertDialog.Builder(this).setCustomTitle(title)
 			.setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run()).show();
 	}
 
