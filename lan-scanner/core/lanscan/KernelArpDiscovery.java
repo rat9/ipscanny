@@ -89,6 +89,7 @@ public final class KernelArpDiscovery implements Discovery {
 					boolean report = certain;
 					jobs.add(pingers.submit(() -> {
 						Ping ping = PingCommand.ping(ip);
+						if (!ping.answered() && report) ping = PingCommand.ping(ip); // a sleeping phone can miss the first one
 						if ((ping.answered() || report) && reported.add(ip)) sink.found(ip, mac, ping);
 						return null;
 					}));

@@ -31,6 +31,8 @@ public final class Defaults {
 	public static final int[] PORTS = {21, 22, 23, 80, 443, 445, 554, 3389, 5900, 8080, 8443, 9100};
 	/** Only iPhones and iPads have this one open. It is not shown, but it gives their maker away. */
 	static final int APPLE_PORT = 62078;
+	/** Checked on found devices only and not shown either, but they tell what kind of device it is: Windows, printers, cast targets, smart plugs. */
+	private static final int[] CLUE_PORTS = {APPLE_PORT, 135, 515, 631, 6668, 8009, 9999};
 	/** At most this many addresses have their ports checked at once: each needs one connection per port. */
 	public static final int DEAD_HOST_THREADS = 128;
 
@@ -38,6 +40,17 @@ public final class Defaults {
 		int[] all = java.util.Arrays.copyOf(PORTS, PORTS.length + 1);
 		all[PORTS.length] = APPLE_PORT;
 		return all;
+	}
+
+	static int[] portsAndClues() {
+		int[] all = java.util.Arrays.copyOf(PORTS, PORTS.length + CLUE_PORTS.length);
+		System.arraycopy(CLUE_PORTS, 0, all, PORTS.length, CLUE_PORTS.length);
+		return all;
+	}
+
+	static boolean isShown(int port) {
+		for (int p : PORTS) if (p == port) return true;
+		return false;
 	}
 
 	static String serviceName(int port) {

@@ -22,7 +22,7 @@ if kind == "upnp":
     class Page(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200); self.end_headers()
-            self.wfile.write(b"<root><device><friendlyName>Living Room TV</friendlyName><manufacturer>LG Electronics &amp; Co</manufacturer></device></root>")
+            self.wfile.write(b"<root><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Living Room TV</friendlyName><manufacturer>LG Electronics &amp; Co</manufacturer></device></root>")
     threading.Thread(target=http.server.HTTPServer(("", 49152), Page).serve_forever, daemon=True).start()
     s = udp(1900, "239.255.255.250")
     while True:

@@ -78,6 +78,7 @@ final class WindowsDiscovery implements Discovery {
 		if (Thread.currentThread().isInterrupted()) return;
 		if (error == 0) {
 			Ping ping = ping(ip);
+			if (!ping.answered()) ping = ping(ip); // a sleeping phone or a busy Wi-Fi can miss the first one
 			// SendARP may answer from Windows' memory. A device that ignores pings has to prove it is still there.
 			if (ping.answered() || !isGone(lan, ip)) sink.found(ip, Lan.formatMac(mac.getByteArray(0, 6)), ping);
 			return;

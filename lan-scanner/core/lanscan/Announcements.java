@@ -29,19 +29,26 @@ final class Announcements implements Closeable {
 		"_device-info._tcp.local", "_apple-mobdev2._tcp.local", "_companion-link._tcp.local", "_airplay._tcp.local",
 		"_googlecast._tcp.local", "_ipp._tcp.local", "_amzn-wplay._tcp.local", "_http._tcp.local", "_workstation._tcp.local",
 		"_smb._tcp.local", "_ssh._tcp.local", "_hap._tcp.local", "_spotify-connect._tcp.local", "_esphomelib._tcp.local",
-		"_androidtvremote2._tcp.local",
+		"_androidtvremote2._tcp.local", "_raop._tcp.local", "_sonos._tcp.local", "_matter._tcp.local", "_pdl-datastream._tcp.local",
+	};
+	private static final String[][] KINDS = {
+		{"_apple-mobdev2", "apple"}, {"_companion-link", "apple"}, {"_androidtvremote2", "android"}, {"_workstation", "linux"},
+		{"_ipp", "printer"}, {"_pdl-datastream", "printer"}, {"_googlecast", "media"}, {"_amzn-wplay", "media"}, {"_sonos", "media"},
+		{"_spotify-connect", "media"}, {"_airplay", "media"}, {"_raop", "media"}, {"_hap", "smart home"}, {"_matter", "smart home"}, {"_esphomelib", "smart home"},
 	};
 	private static final String SEARCH = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: upnp:rootdevice\r\n\r\n";
 	private static final int[] ASK_AT_MS = {0, 1000, 3000};
 	private static final Pattern APPLE_MODEL = Pattern.compile("(MacBook|iMac|Macmini|MacPro|Mac|iPhone|iPad|AppleTV|AudioAccessory)[A-Za-z]*\\d+,\\d+");
 	private static final Pattern LOCATION = Pattern.compile("(?im)^location:\\s*(http://\\S+)");
+	private static final Pattern SERVER = Pattern.compile("(?im)^server:[ \\t]*([^\\r\\n]{1,200})");
 	/** Programs that speak UPnP; they say nothing about who made the computer they run on. */
 	private static final String[] SOFTWARE = {"plex", "kodi", "xbmc", "microsoft", "emby", "jellyfin", "universal media", "serviio", "justin maggard"};
 
 	private final MulticastSocket socket;
 	private final ExecutorService workers;
 	private final Listener listener;
-	private final Map<Integer, String> makers = new ConcurrentHashMap<>(), systems = new ConcurrentHashMap<>(), hostNames = new ConcurrentHashMap<>(), friendlyNames = new ConcurrentHashMap<>();
+	private final Map<Integer, String> makers = new ConcurrentHashMap<>(), hostNames = new ConcurrentHashMap<>(), friendlyNames = new ConcurrentHashMap<>();
+	private final Map<Integer, Set<String>> kinds = new ConcurrentHashMap<>(), texts = new ConcurrentHashMap<>();
 	private final Set<String> described = ConcurrentHashMap.newKeySet();
 	private volatile boolean closed;
 
@@ -61,9 +68,14 @@ final class Announcements implements Closeable {
 		return makers.get(ip);
 	}
 
-	/** @return "Apple" or "Android" if the device offers services that only those have, or null */
-	String system(int ip) {
-		return systems.get(ip);
+	/** @return which of "apple", "android", "linux", "printer", "media" and "smart home" the announced services belong to */
+	Set<String> kinds(int ip) {
+		return kinds.getOrDefault(ip, java.util.Collections.emptySet());
+	}
+
+	/** @return how the device describes itself over UPnP, one text per line; may be empty */
+	String texts(int ip) {
+		return String.join("\n", texts.getOrDefault(ip, java.util.Collections.emptySet()));
 	}
 
 	/** @return the network name as the device itself states it, or null */
@@ -123,12 +135,15 @@ final class Announcements implements Closeable {
 		byte[] data = java.util.Arrays.copyOf(packet.getData(), packet.getLength());
 		if (packet.getPort() == 5353) {
 			learn(makers, ip, makerFromMdns(data));
-			learn(systems, ip, systemFromMdns(data));
+			for (String kind : kindsFromMdns(data)) add(kinds, ip, kind);
 			learn(hostNames, ip, hostNameFromMdns(data, ip));
 			for (Names.Record r : Names.records(data)) learn(friendlyNames, ip, r.type == 16 ? r.text("fn") : null);
 			return;
 		}
-		Matcher m = LOCATION.matcher(new String(data, StandardCharsets.UTF_8));
+		String reply = new String(data, StandardCharsets.UTF_8);
+		Matcher server = SERVER.matcher(reply);
+		if (server.find()) add(texts, ip, server.group(1));
+		Matcher m = LOCATION.matcher(reply);
 		if (!m.find()) return;
 		String location = m.group(1);
 		if (described.size() < 500 && described.add(location)) {
@@ -139,6 +154,10 @@ final class Announcements implements Closeable {
 					if (!url.getHost().equals(Lan.format(ip))) return;
 					String xml = Makers.get(url, Defaults.NAME_TIMEOUT_MS);
 					learn(makers, ip, makerFromUpnp(xml));
+					for (String tag : new String[] {"deviceType", "modelName", "modelDescription"}) {
+						String text = Makers.between(xml, "<" + tag + ">", "</" + tag + ">");
+						if (text != null) add(texts, ip, Makers.shorten(unescape(text)));
+					}
 					String name = Makers.between(xml, "<friendlyName>", "</friendlyName>");
 					if (name != null) learn(friendlyNames, ip, Makers.shorten(unescape(name)));
 				}
@@ -149,6 +168,11 @@ final class Announcements implements Closeable {
 
 	private void learn(Map<Integer, String> what, int ip, String value) {
 		if (value != null && !value.isEmpty() && what.putIfAbsent(ip, value) == null) listener.onNews(ip);
+	}
+
+	private void add(Map<Integer, Set<String>> what, int ip, String value) {
+		Set<String> set = what.computeIfAbsent(ip, k -> ConcurrentHashMap.newKeySet());
+		if (set.size() < 20 && set.add(value)) listener.onNews(ip);
 	}
 
 	private static String unescape(String xml) {
@@ -170,14 +194,14 @@ final class Announcements implements Closeable {
 		return maker;
 	}
 
-	static String systemFromMdns(byte[] packet) {
+	static Set<String> kindsFromMdns(byte[] packet) {
+		Set<String> kinds = new java.util.TreeSet<>();
 		for (Names.Record r : Names.records(packet)) {
 			String name = r.name.toLowerCase(Locale.ROOT), model = r.text("model");
-			if (name.endsWith("_androidtvremote2._tcp.local")) return "Android";
-			if (name.endsWith("_apple-mobdev2._tcp.local") || name.endsWith("_companion-link._tcp.local")
-					|| model != null && APPLE_MODEL.matcher(model).matches()) return "Apple";
+			if (model != null && APPLE_MODEL.matcher(model).matches()) kinds.add("apple");
+			for (String[] k : KINDS) if (name.endsWith(k[0] + "._tcp.local")) kinds.add(k[1]);
 		}
-		return null;
+		return kinds;
 	}
 
 	static String makerFromMdns(byte[] packet) {

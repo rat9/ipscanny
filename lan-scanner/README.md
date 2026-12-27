@@ -39,10 +39,13 @@ Point at the address to see the time (on Android: tap the device).
 
 ## The logo
 
-It shows the system that a device probably runs: Windows, Apple, Android, Linux, or a router symbol for network
-equipment. It is worked out from the ping reply (TTL), open ports, the maker, the name and what the device
-announces. Point at the logo to see the reason (on Android: tap the device). A gray question mark means that the clues
-do not settle it. The logos are from [Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners.
+It shows the system that a device probably runs: Windows, Apple, Android or Linux. Where the kind of device says more,
+it shows that instead: network equipment, printer, camera, TV or speaker, smart home device, or phone.
+It is worked out from open ports, what the device announces, what its SSH and web servers say when greeted, the maker,
+the name and the ping reply (TTL). Point at the logo to see the reason (on Android: tap the device). It is a guess: many
+devices have Linux inside, so the penguin is also what remains when nothing more precise is known. A gray question mark
+means there was no clue at all. The Windows, Apple, Android and Linux logos are from [Simple Icons](https://simpleicons.org)
+(CC0) and are trademarks of their owners.
 
 ## Who made it?
 

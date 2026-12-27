@@ -142,7 +142,7 @@ public final class Scan {
 			dns.execute(() -> b.dns(quietly(() -> Names.dns(ip, dnsServers))));
 			details.execute(() -> b.multicast(quietly(() -> Names.multicast(lan, ip))));
 			details.execute(() -> b.netBios(quietly(() -> Names.netBios(ip))));
-			details.execute(() -> b.ports(quietly(() -> PortProbe.run(ip, Defaults.allPorts(), Defaults.PORT_TIMEOUT_MS, false))));
+			details.execute(() -> b.ports(quietly(() -> PortProbe.run(ip, Defaults.portsAndClues(), Defaults.PORT_TIMEOUT_MS, false))));
 		}
 		catch (java.util.concurrent.RejectedExecutionException e) {
 			// the scan was stopped meanwhile
@@ -161,8 +161,9 @@ public final class Scan {
 		final Ping ping;
 		final boolean self;
 		String mac, dns, multicast, netBios, online;
-		boolean applePort, complete;
-		List<Integer> ports = Collections.emptyList();
+		String banners = "";
+		boolean complete;
+		List<Integer> ports = Collections.emptyList(), allPorts = Collections.emptyList();
 
 		Building(int ip, String mac, Ping ping, boolean self) {
 			this.ip = ip;
@@ -185,8 +186,18 @@ public final class Scan {
 		}
 		synchronized void ports(PortProbe probe) {
 			if (probe == null) return;
+			allPorts = probe.open;
 			ports = new ArrayList<>(probe.open);
-			applePort = ports.remove((Integer) Defaults.APPLE_PORT);
+			ports.removeIf(p -> !Defaults.isShown(p));
+			publish();
+			try { details.execute(this::readBanners); }
+			catch (java.util.concurrent.RejectedExecutionException e) { readBanners(); }
+		}
+
+		void readBanners() {
+			String text = Banners.read(ip, allPorts);
+			if (text.isEmpty()) return;
+			synchronized (this) { banners = text; }
 			publish();
 		}
 
@@ -206,14 +217,18 @@ public final class Scan {
 			publish();
 		}
 
-		/** The most reliable source wins; a guess is marked as one. */
-		private String maker(String name) {
+		private String knownMaker() {
 			String maker = Makers.find(mac);
 			if (maker == null && announcements != null) maker = announcements.maker(ip);
 			if (maker == null) maker = online;
-			if (maker == null && self) maker = ownMaker;
+			return maker == null && self ? ownMaker : maker;
+		}
+
+		/** The most reliable source wins; a guess is marked as one. */
+		private String maker(String name) {
+			String maker = knownMaker();
 			if (maker != null) return maker;
-			String guess = applePort ? "Apple" : Makers.guessFromName(name);
+			String guess = allPorts.contains(Defaults.APPLE_PORT) ? "Apple" : Makers.guessFromName(name);
 			if (guess != null) return guess + " (likely)";
 			if (!complete) return "Looking up\u2026";
 			if (mac == null) return "Unknown (no hardware address)";
@@ -230,7 +245,16 @@ public final class Scan {
 		private SystemType.Guess system(String name) {
 			if (self) return new SystemType.Guess(SystemType.own(), null);
 			Announcements a = announcements;
-			return SystemType.guess(a == null ? null : a.system(ip), applePort, Makers.find(mac), name, ping.ttl, ports, netBios != null);
+			SystemType.Clues clues = new SystemType.Clues();
+			clues.maker = knownMaker();
+			clues.name = name;
+			clues.texts = a == null ? banners : banners + a.texts(ip);
+			if (a != null) clues.kinds = a.kinds(ip);
+			clues.ttl = ping.ttl;
+			clues.ports = allPorts;
+			clues.netBios = netBios != null;
+			clues.randomAddress = mac != null && Makers.isRandom(mac);
+			return SystemType.guess(clues);
 		}
 
 		synchronized void publish() {

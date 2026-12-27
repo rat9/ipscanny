@@ -3,10 +3,12 @@ package lanscan;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * The system a device probably runs, with its logo. The four logos come from Simple Icons 11.0.0 (public domain, CC0);
- * they are trademarks of their owners. The router and the question mark are drawn for this program.
+ * The system a device probably runs, with its logo, or the kind of device where that says more. The four logos come from Simple Icons 11.0.0 (public domain, CC0);
+ * they are trademarks of their owners. The other pictures are drawn for this program.
  */
 public enum SystemType {
 	WINDOWS("Windows", "M0 0L11.38 0L11.38 11.37L0 11.37ZM12.62 0L24 0L24 11.37L12.62 11.37ZM0 12.62L11.38 12.62L11.38 24L0 24ZM12.62 12.62L24 12.62L24 24L12.62 24"),
@@ -67,6 +69,13 @@ public enum SystemType {
 			+ "10.78 5.59 10.85 5.59C10.93 5.56 11.03 5.55 11.1 5.59C11.12 5.6 11.14 5.62 11.13 5.64L11.13 5.66L11.14 5.66Z"),
 	NETWORK("Network equipment or small device",
 		"M2 13L22 13L22 21L2 21ZM5 16L5 18L7 18L7 16ZM9 16L9 18L11 18L11 16ZM15 16L15 18L19 18L19 16ZM5 4L7 4L7 12L5 12ZM17 4L19 4L19 12L17 12Z"),
+	PRINTER("Printer",
+		"M6 2L18 2L18 7L6 7ZM2 8L22 8L22 18L19 18L19 14L5 14L5 18L2 18ZM17 10L19.5 10L19.5 12L17 12ZM7 15.5L17 15.5L17 22L7 22Z"),
+	CAMERA("Camera or video recorder", "M2 6L16 6L16 18L2 18ZM17.5 10.5L22 7L22 17L17.5 13.5Z"),
+	MEDIA("TV, speaker or media player", "M2 4L22 4L22 17L2 17ZM4 6L20 6L20 15L4 15ZM8 19L16 19L16 21L8 21Z"),
+	SMART_HOME("Smart home device",
+		"M12 2L23 11L20 11L20 21L4 21L4 11L1 11ZM12 11C13.66 11 15 12.34 15 14C15 15.66 13.66 17 12 17C10.34 17 9 15.66 9 14C9 12.34 10.34 11 12 11Z"),
+	PHONE("Phone, tablet or laptop", "M6 1L18 1L18 23L6 23ZM8 4L16 4L16 18L8 18ZM11 19.5L13 19.5L13 21.5L11 21.5Z"),
 	UNKNOWN("Unknown system",
 		"M12 1C5.92 1 1 5.92 1 12C1 18.08 5.92 23 12 23C18.08 23 23 18.08 23 12C23 5.92 18.08 1 12 1Z"
 			+ "M12 3C16.97 3 21 7.03 21 12C21 16.97 16.97 21 12 21C7.03 21 3 16.97 3 12C3 7.03 7.03 3 12 3Z"
@@ -121,7 +130,7 @@ public enum SystemType {
 
 		/** Explains the logo. */
 		public String text() {
-			return reason == null ? type.label : type.label + " (a guess: " + reason + ")";
+			return reason == null ? type.label : type.label + (type == UNKNOWN ? " (" : " (a guess: ") + reason + ")";
 		}
 	}
 
@@ -131,36 +140,102 @@ public enum SystemType {
 		return runtime.contains("Android") ? ANDROID : os.startsWith("Windows") ? WINDOWS : os.startsWith("Linux") ? LINUX : UNKNOWN;
 	}
 
+	/** Everything known about a device that may tell its system. Texts may be null. */
+	static final class Clues {
+		/** The maker without any guessing. */
+		String maker;
+		String name;
+		/** How the device and its servers introduce themselves. */
+		String texts;
+		/** Kinds of services announced over mDNS and UPnP, see {@link Announcements#kinds}. */
+		java.util.Set<String> kinds = java.util.Collections.emptySet();
+		int ttl;
+		/** All open ports, including the ones that are not shown. */
+		List<Integer> ports = java.util.Collections.emptyList();
+		boolean netBios, randomAddress;
+	}
+
+	private static final Pattern
+		WINDOWS_TEXT = words("for_windows|microsoft-windows|windows nt|microsoft-iis|microsoft-httpapi"),
+		LINUX_TEXT = words("linux|ubuntu|debian|raspbian|dropbear|synology|qnap|proxmox|truenas"),
+		NETWORK_TEXT = words("router|routeros|mikrotik|openwrt|luci|dd-wrt|pfsense|opnsense|unifi|edgeos|asuswrt|fritz!?box|modem|access point|internetgatewaydevice|wlanaccesspointdevice"),
+		PRINTER_TEXT = words("printer|laserjet|officejet|deskjet|hp http server|epson_linux|debut|lexmark|kyocera"),
+		CAMERA_TEXT = words("ip ?camera|network camera|webcam|nvr|dvr|hikvision|dahua|reolink|amcrest"),
+		MEDIA_TEXT = words("mediarenderer|roku|sonos|chromecast|bravia|webos|tizen"),
+		PRINTER_MAKER = words("brother industries|seiko epson|canon inc|lexmark|xerox|kyocera|ricoh|konica minolta|zebra technologies|oki electric|pantum"),
+		CAMERA_MAKER = words("hikvision|dahua|axis communications|reolink|amcrest|wyze|arlo|vivotek|hanwha|foscam|ezviz|lorex|uniview"),
+		MEDIA_MAKER = words("sonos|roku|vizio|bose|denon|d&m holdings|amazon technologies|google|nintendo|sony interactive|harman|tcl|hisense"),
+		SMART_MAKER = words("espressif|tuya|signify|philips lighting|ring llc|nest labs|ecobee|irobot|roborock|shelly|allterco|chamberlain|lutron|belkin|lifx|resideo|itead|wiz|govee|switchbot|meross|august home|smartthings"),
+		NETWORK_MAKER = words("cisco|ubiquiti|tp-link|netgear|eero|arris|commscope|vantiva|technicolor|sagemcom|routerboard|mikrotik|aruba|ruckus|juniper|zyxel|d-link|avm|linksys|fortinet|sonicwall|actiontec|draytek|peplink|meraki|ubee|hitron|calix|extreme networks|plume"),
+		ANDROID_MAKER = words("oneplus|motorola mobility|vivo mobile|xiaomi communications|oppo mobile|fairphone"),
+		LINUX_MAKER = words("raspberry pi|synology|qnap"),
+		PC_MAKER = words("intel|dell|lenovo|asustek|giga-byte|micro-star|asrock|hp inc|hewlett packard(?! enterprise)|azurewave|liteon|microsoft|acer|razer|framework");
+
+	private static Pattern words(String alternatives) {
+		return Pattern.compile("(?<![a-z0-9])(" + alternatives + ")(?![a-z0-9])", Pattern.CASE_INSENSITIVE);
+	}
+
+	/** @return the word that was found, or null */
+	private static String find(Pattern words, String text) {
+		if (text == null) return null;
+		Matcher m = words.matcher(text);
+		return m.find() ? m.group(1) : null;
+	}
+
 	/**
-	 * Combines the clues, the most telling first. The TTL alone cannot tell Linux, Android and Apple apart, and
-	 * neither can a maker who builds all kinds of devices, so then the answer is UNKNOWN instead of a wrong logo.
-	 *
-	 * @param maker the maker as shown, may be null
-	 * @param netBios whether the device answered a NetBIOS question
+	 * Combines the clues, the most telling first. What a device says about itself counts more than its ping reply,
+	 * and that counts more than who made it.
 	 */
-	static Guess guess(String announced, boolean applePort, String maker, String name, int ttl, List<Integer> ports, boolean netBios) {
-		String m = maker == null ? "" : maker.toLowerCase(Locale.ROOT), n = name == null ? "" : name.toLowerCase(Locale.ROOT);
-		if ("Apple".equals(announced)) return new Guess(APPLE, "it announces Apple services");
-		if ("Android".equals(announced)) return new Guess(ANDROID, "it announces Android services");
-		if (applePort) return new Guess(APPLE, "it has a port open that only iPhones and iPads use");
-		for (String s : new String[] {"raspberry pi", "synology", "qnap"})
-			if (m.contains(s)) return new Guess(LINUX, "its maker");
+	static Guess guess(Clues c) {
+		String n = c.name == null ? "" : c.name.toLowerCase(Locale.ROOT), word;
+		List<Integer> ports = c.ports;
+		String madeBy = "made by " + c.maker;
+
+		if (c.kinds.contains("apple")) return new Guess(APPLE, "it announces Apple services");
+		if (ports.contains(Defaults.APPLE_PORT)) return new Guess(APPLE, "it has a port open that only iPhones and iPads use");
+		if (c.kinds.contains("android")) return new Guess(ANDROID, "it announces Android services");
+		if ((word = find(WINDOWS_TEXT, c.texts)) != null) return new Guess(WINDOWS, "it says \"" + word + "\"");
+
+		// kinds of devices that say more than the system inside them
+		if (ports.contains(9100)) return new Guess(PRINTER, "its printer port is open");
+		if (find(PRINTER_MAKER, c.maker) != null) return new Guess(PRINTER, madeBy);
+		if ((word = find(PRINTER_TEXT, c.texts)) != null) return new Guess(PRINTER, "it says \"" + word + "\"");
+		if (c.kinds.contains("printer") && (ports.contains(631) || ports.contains(515)) && !ports.contains(22)) return new Guess(PRINTER, "it offers printing");
+		if (find(CAMERA_MAKER, c.maker) != null) return new Guess(CAMERA, madeBy);
+		if (find(SMART_MAKER, c.maker) != null) return new Guess(SMART_HOME, madeBy);
+		if (find(MEDIA_MAKER, c.maker) != null) return new Guess(MEDIA, madeBy);
+		if (find(LINUX_MAKER, c.maker) != null) return new Guess(LINUX, madeBy);
+		if (ports.contains(135)) return new Guess(WINDOWS, "a port that Windows uses is open");
 		// Windows can run on a Mac, so its TTL counts more than the maker
-		if (ttl > 64 && ttl <= 128) return new Guess(WINDOWS, "TTL " + ttl);
-		if (m.startsWith("apple")) return new Guess(APPLE, "made by Apple");
+		if (c.ttl > 64 && c.ttl <= 128) return new Guess(WINDOWS, "TTL " + c.ttl);
+		if (c.maker != null && c.maker.toLowerCase(Locale.ROOT).startsWith("apple")) return new Guess(APPLE, madeBy);
+
+		if ((word = find(CAMERA_TEXT, c.texts)) != null) return new Guess(CAMERA, "it says \"" + word + "\"");
+		if (ports.contains(554)) return new Guess(CAMERA, "its video port is open");
+		if ((word = find(NETWORK_TEXT, c.texts)) != null) return new Guess(NETWORK, "it says \"" + word + "\"");
+		if (ports.contains(9999) || ports.contains(6668)) return new Guess(SMART_HOME, "a port of smart plugs is open");
+		if (c.kinds.contains("smart home")) return new Guess(SMART_HOME, "it announces smart home services");
+		if (c.kinds.contains("media") || ports.contains(8009)) return new Guess(MEDIA, "it can be cast to");
+		if ((word = find(MEDIA_TEXT, c.texts)) != null) return new Guess(MEDIA, "it says \"" + word + "\"");
+
+		if (n.contains("iphone") || n.contains("ipad") || n.contains("macbook")) return new Guess(APPLE, "its name");
 		if (n.contains("android") || n.startsWith("galaxy-") || n.startsWith("pixel-")) return new Guess(ANDROID, "its name");
-		if (ttl > 128) return new Guess(NETWORK, "TTL " + ttl);
-		if (ttl < 0) {
+		if (find(ANDROID_MAKER, c.maker) != null) return new Guess(ANDROID, madeBy);
+		if (find(NETWORK_MAKER, c.maker) != null) return new Guess(NETWORK, madeBy);
+		if (c.ttl > 128) return new Guess(NETWORK, "TTL " + c.ttl);
+		if ((word = find(LINUX_TEXT, c.texts)) != null) return new Guess(LINUX, "it says \"" + word + "\"");
+		if (c.kinds.contains("linux")) return new Guess(LINUX, "it announces a Linux service");
+
+		if (c.ttl < 0) {
 			// Windows ignores pings by default, but not these
 			if (ports.contains(3389)) return new Guess(WINDOWS, "Remote Desktop is open and it ignores pings");
 			if (ports.contains(445)) return new Guess(WINDOWS, "file sharing is open and it ignores pings");
-			if (netBios) return new Guess(WINDOWS, "it has a Windows network name and ignores pings");
-			return new Guess(UNKNOWN, null);
+			if (c.netBios) return new Guess(WINDOWS, "it has a Windows network name and ignores pings");
+			if (find(PC_MAKER, c.maker) != null) return new Guess(WINDOWS, madeBy + ", and it ignores pings");
 		}
-		for (String s : new String[] {"oneplus", "motorola mobility", "vivo mobile", "xiaomi communications", "oppo mobile", "fairphone"})
-			if (m.contains(s)) return new Guess(ANDROID, "its maker");
-		if (ports.contains(22)) return new Guess(LINUX, "TTL " + ttl + " and SSH is open");
-		if (netBios || ports.contains(445)) return new Guess(LINUX, "TTL " + ttl + " and it shares files");
-		return new Guess(UNKNOWN, null);
+		if (c.randomAddress && c.maker == null && ports.isEmpty() && !c.netBios) return new Guess(PHONE, "it hides its real hardware address");
+		if (ports.contains(22)) return new Guess(LINUX, "SSH is open");
+		if (c.ttl >= 0) return new Guess(LINUX, "TTL " + c.ttl + ", as most devices with Linux inside");
+		return new Guess(UNKNOWN, "it ignores pings and gives no other clue");
 	}
 }
