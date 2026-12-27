@@ -9,7 +9,10 @@ Press **Scan**. That is all: there is no settings screen.
 - **Linux:** unpack the tar.gz, then start `lan-scanner`. `lan-scanner --text` prints the list without a window.
 - **Android 8 or later:** open the APK file and allow the installation.
 
-Double-click a device (on Android: tap it) to open its web page. Right-click for more.
+Double-click a device to open its web page. Right-click it (on Android: tap or hold it) for more: SSH, Remote Desktop,
+web page and shared folders, each only if that port is open. They start the programs that are already installed: on
+Windows the built-in SSH client and Remote Desktop; on Linux `ssh` in a terminal and Remmina or KRDC; on Android an app
+that opens `ssh://` or `rdp://` links.
 
 ## What it does without asking
 
@@ -18,7 +21,7 @@ Double-click a device (on Android: tap it) to open its web page. Right-click for
 | IP range, random and file feeders | The private network this device is on. Public addresses cannot be scanned. |
 | Very large ranges | At most a /22 (1022 addresses) around this device |
 | Which range | The network of the primary card, the one that leads to the internet. Others can be picked from the list. |
-| Pinging method | All that fit a local network, together: ARP, ICMP ping, TCP and UDP. The list shows which ones each device answered, and the TTL. |
+| Pinging method | All that fit a local network, together: ARP, ICMP ping, TCP and UDP. |
 | Ping count and timeout | ARP: up to the system. Others: 1 second; a slow ping is repeated |
 | Scan dead hosts | Always on: their ports are checked too. Only devices that answer something are listed. |
 | Threads and delay | 256 on computers, 100 on phones, no delay |
@@ -33,6 +36,13 @@ These values are in `core/lanscan/Defaults.java` and the `Discovery` classes.
 It shows how fast the device answered a ping: green under 20 ms, yellow 20 to 100 ms, red over 100 ms,
 gray if it was found another way but does not answer pings. A slow ping is repeated and the fastest of 3 counts.
 Point at the address to see the time (on Android: tap the device).
+
+## The logo
+
+It shows the system that a device probably runs: Windows, Apple, Android, Linux, or a router symbol for network
+equipment. It is worked out from the ping reply (TTL), open ports, the maker, the name and what the device
+announces. Point at the logo to see the reason (on Android: tap the device). A gray question mark means that the clues
+do not settle it. The logos are from [Simple Icons](https://simpleicons.org) (CC0) and are trademarks of their owners.
 
 ## Who made it?
 

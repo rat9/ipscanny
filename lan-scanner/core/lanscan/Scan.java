@@ -159,16 +159,15 @@ public final class Scan {
 	private final class Building {
 		final int ip;
 		final Ping ping;
-		final boolean self, arp;
+		final boolean self;
 		String mac, dns, multicast, netBios, online;
-		boolean applePort, tcp, udp, complete;
+		boolean applePort, complete;
 		List<Integer> ports = Collections.emptyList();
 
 		Building(int ip, String mac, Ping ping, boolean self) {
 			this.ip = ip;
 			this.mac = mac;
 			this.ping = ping;
-			this.arp = mac != null;
 			this.self = self;
 		}
 
@@ -186,8 +185,6 @@ public final class Scan {
 		}
 		synchronized void ports(PortProbe probe) {
 			if (probe == null) return;
-			tcp = probe.tcp;
-			udp = probe.udp;
 			ports = new ArrayList<>(probe.open);
 			applePort = ports.remove((Integer) Defaults.APPLE_PORT);
 			publish();
@@ -230,20 +227,16 @@ public final class Scan {
 			return null;
 		}
 
-		private String answers() {
-			if (self) return "";
-			List<String> list = new ArrayList<>();
-			if (arp) list.add("ARP");
-			if (ping.answered()) list.add("Ping");
-			if (tcp) list.add("TCP");
-			if (udp) list.add("UDP");
-			return String.join(", ", list);
+		private SystemType.Guess system(String name) {
+			if (self) return new SystemType.Guess(SystemType.own(), null);
+			Announcements a = announcements;
+			return SystemType.guess(a == null ? null : a.system(ip), applePort, Makers.find(mac), name, ping.ttl, ports, netBios != null);
 		}
 
 		synchronized void publish() {
 			if (stopped || ended) return;
 			String name = name();
-			listener.onHost(new Host(ip, name, mac, maker(name), ping, answers(), ports, self));
+			listener.onHost(new Host(ip, name, mac, maker(name), ping, system(name), ports, self));
 		}
 	}
 }

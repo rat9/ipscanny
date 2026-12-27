@@ -16,12 +16,14 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
@@ -48,6 +50,7 @@ public final class MainActivity extends Activity {
 	private TextView status;
 	private Scan scan;
 	private Network network;
+	private String sshUser = "";
 	private long startedAt;
 
 	@Override protected void onCreate(Bundle state) {
@@ -75,6 +78,10 @@ public final class MainActivity extends Activity {
 		ListView list = new ListView(this);
 		list.setAdapter(adapter);
 		list.setOnItemClickListener((parent, view, position, id) -> showActions(hosts.get(position)));
+		list.setOnItemLongClickListener((parent, view, position, id) -> {
+			showActions(hosts.get(position));
+			return true;
+		});
 		root.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 		setContentView(root);
 	}
@@ -194,10 +201,15 @@ public final class MainActivity extends Activity {
 		List<Runnable> actions = new ArrayList<>();
 		if (host.webUrl() != null) {
 			labels.add("Open web page");
-			actions.add(() -> {
-				try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(host.webUrl()))); }
-				catch (ActivityNotFoundException e) { Toast.makeText(this, "No browser found", Toast.LENGTH_SHORT).show(); }
-			});
+			actions.add(() -> open(host.webUrl(), "No browser found"));
+		}
+		if (host.ports.contains(22)) {
+			labels.add("Connect with SSH\u2026");
+			actions.add(() -> openSsh(host.address()));
+		}
+		if (host.ports.contains(3389)) {
+			labels.add("Connect with Remote Desktop");
+			actions.add(() -> open("rdp://full%20address=s:" + host.address() + ":3389", "Install Microsoft's remote desktop app first"));
 		}
 		labels.add("Copy IP address");
 		actions.add(() -> copy(host.address()));
@@ -205,8 +217,26 @@ public final class MainActivity extends Activity {
 			labels.add("Copy name");
 			actions.add(() -> copy(host.name));
 		}
-		new AlertDialog.Builder(this).setTitle((host.name == null ? host.address() : host.name) + "\n" + host.pingText())
+		new AlertDialog.Builder(this).setTitle((host.name == null ? host.address() : host.name) + "\n" + host.pingText() + "\n" + host.system.text())
 			.setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run()).show();
+	}
+
+	private void openSsh(String address) {
+		EditText user = new EditText(this);
+		user.setSingleLine();
+		user.setHint("User name");
+		user.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD); // no autocorrect
+		user.setText(sshUser);
+		new AlertDialog.Builder(this).setTitle("SSH to " + address).setView(user).setNegativeButton(android.R.string.cancel, null)
+			.setPositiveButton("Connect", (dialog, which) -> {
+				sshUser = user.getText().toString().trim();
+				open("ssh://" + (sshUser.isEmpty() ? "" : Uri.encode(sshUser) + "@") + address + ":22", "Install an SSH app first, such as ConnectBot");
+			}).show();
+	}
+
+	private void open(String url, String missing) {
+		try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
+		catch (ActivityNotFoundException e) { Toast.makeText(this, missing, Toast.LENGTH_LONG).show(); }
 	}
 
 	private void copy(String text) {
@@ -227,8 +257,10 @@ public final class MainActivity extends Activity {
 			LinearLayout row = (LinearLayout) old;
 			if (row == null) {
 				row = new LinearLayout(MainActivity.this);
-				row.setOrientation(LinearLayout.VERTICAL);
+				row.setGravity(Gravity.CENTER_VERTICAL);
 				row.setPadding(dp(16), dp(10), dp(16), dp(10));
+				LinearLayout texts = new LinearLayout(MainActivity.this);
+				texts.setOrientation(LinearLayout.VERTICAL);
 				TextView title = new TextView(MainActivity.this), detail = new TextView(MainActivity.this);
 				title.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Medium);
 				title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -241,8 +273,12 @@ public final class MainActivity extends Activity {
 				title.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
 				title.setCompoundDrawablePadding(dp(10));
 				detail.setPadding(dp(22), 0, 0, 0);
-				row.addView(title);
-				row.addView(detail);
+				texts.addView(title);
+				texts.addView(detail);
+				row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+				LinearLayout.LayoutParams logo = new LinearLayout.LayoutParams(dp(24), dp(24));
+				logo.setMarginStart(dp(12));
+				row.addView(new LogoView(MainActivity.this), logo);
 			}
 			Host h = hosts.get(position);
 			List<String> details = new ArrayList<>();
@@ -250,14 +286,16 @@ public final class MainActivity extends Activity {
 			if (h.self) details.add("This device");
 			details.add(h.maker);
 			if (!h.ports.isEmpty()) details.add(h.services());
-			if (!h.self && h.ping.answered()) details.add("TTL " + h.ttlText());
-			if (!h.answers.isEmpty()) details.add("Answers: " + h.answers);
 			if (h.mac != null) details.add(h.mac);
-			TextView title = (TextView) row.getChildAt(0);
+			LinearLayout texts = (LinearLayout) row.getChildAt(0);
+			TextView title = (TextView) texts.getChildAt(0);
 			title.setText(h.name == null ? h.address() : h.name);
 			((GradientDrawable) title.getCompoundDrawablesRelative()[0]).setColor(0xFF000000 | h.ping.speed().rgb);
 			title.setContentDescription(title.getText() + ", " + h.pingText());
-			TextView detail = (TextView) row.getChildAt(1);
+			TextView detail = (TextView) texts.getChildAt(1);
+			LogoView logo = (LogoView) row.getChildAt(1);
+			logo.show(h.system.type, title.getCurrentTextColor());
+			logo.setContentDescription(h.system.text());
 			detail.setText(String.join("  \u00b7  ", details));
 			detail.setVisibility(details.isEmpty() ? View.GONE : View.VISIBLE);
 			return row;

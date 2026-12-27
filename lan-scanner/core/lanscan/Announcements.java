@@ -29,6 +29,7 @@ final class Announcements implements Closeable {
 		"_device-info._tcp.local", "_apple-mobdev2._tcp.local", "_companion-link._tcp.local", "_airplay._tcp.local",
 		"_googlecast._tcp.local", "_ipp._tcp.local", "_amzn-wplay._tcp.local", "_http._tcp.local", "_workstation._tcp.local",
 		"_smb._tcp.local", "_ssh._tcp.local", "_hap._tcp.local", "_spotify-connect._tcp.local", "_esphomelib._tcp.local",
+		"_androidtvremote2._tcp.local",
 	};
 	private static final String SEARCH = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: upnp:rootdevice\r\n\r\n";
 	private static final int[] ASK_AT_MS = {0, 1000, 3000};
@@ -40,7 +41,7 @@ final class Announcements implements Closeable {
 	private final MulticastSocket socket;
 	private final ExecutorService workers;
 	private final Listener listener;
-	private final Map<Integer, String> makers = new ConcurrentHashMap<>(), hostNames = new ConcurrentHashMap<>(), friendlyNames = new ConcurrentHashMap<>();
+	private final Map<Integer, String> makers = new ConcurrentHashMap<>(), systems = new ConcurrentHashMap<>(), hostNames = new ConcurrentHashMap<>(), friendlyNames = new ConcurrentHashMap<>();
 	private final Set<String> described = ConcurrentHashMap.newKeySet();
 	private volatile boolean closed;
 
@@ -58,6 +59,11 @@ final class Announcements implements Closeable {
 	/** @return the maker as the device itself states it, or null */
 	String maker(int ip) {
 		return makers.get(ip);
+	}
+
+	/** @return "Apple" or "Android" if the device offers services that only those have, or null */
+	String system(int ip) {
+		return systems.get(ip);
 	}
 
 	/** @return the network name as the device itself states it, or null */
@@ -117,6 +123,7 @@ final class Announcements implements Closeable {
 		byte[] data = java.util.Arrays.copyOf(packet.getData(), packet.getLength());
 		if (packet.getPort() == 5353) {
 			learn(makers, ip, makerFromMdns(data));
+			learn(systems, ip, systemFromMdns(data));
 			learn(hostNames, ip, hostNameFromMdns(data, ip));
 			for (Names.Record r : Names.records(data)) learn(friendlyNames, ip, r.type == 16 ? r.text("fn") : null);
 			return;
@@ -161,6 +168,16 @@ final class Announcements implements Closeable {
 		String lower = maker.toLowerCase(Locale.ROOT);
 		for (String s : SOFTWARE) if (lower.contains(s)) return null;
 		return maker;
+	}
+
+	static String systemFromMdns(byte[] packet) {
+		for (Names.Record r : Names.records(packet)) {
+			String name = r.name.toLowerCase(Locale.ROOT), model = r.text("model");
+			if (name.endsWith("_androidtvremote2._tcp.local")) return "Android";
+			if (name.endsWith("_apple-mobdev2._tcp.local") || name.endsWith("_companion-link._tcp.local")
+					|| model != null && APPLE_MODEL.matcher(model).matches()) return "Apple";
+		}
+		return null;
 	}
 
 	static String makerFromMdns(byte[] packet) {

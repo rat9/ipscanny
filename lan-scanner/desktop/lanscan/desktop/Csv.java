@@ -2,6 +2,7 @@
 package lanscan.desktop;
 
 import lanscan.Host;
+import lanscan.SystemType;
 
 import java.util.Collection;
 
@@ -9,11 +10,11 @@ final class Csv {
 	private Csv() {}
 
 	static String write(Collection<Host> hosts) {
-		StringBuilder s = new StringBuilder("IP address,Name,Maker,Hardware address,Ping (ms),TTL,Answers to,Open ports\r\n");
+		StringBuilder s = new StringBuilder("IP address,Name,Maker,Hardware address,Ping (ms),TTL,Likely system,Open ports\r\n");
 		for (Host h : hosts) {
 			StringBuilder ports = new StringBuilder();
 			for (int p : h.ports) ports.append(ports.length() == 0 ? "" : " ").append(p);
-			row(s, h.address(), h.name, h.maker, h.mac, h.ping.answered() && !h.self ? String.valueOf(h.ping.ms) : "", h.ttlText(), h.answers, ports.toString());
+			row(s, h.address(), h.name, h.maker, h.mac, h.ping.answered() && !h.self ? String.valueOf(h.ping.ms) : "", h.ttlText(), h.system.type == SystemType.UNKNOWN ? "" : h.system.type.label, ports.toString());
 		}
 		return s.toString();
 	}

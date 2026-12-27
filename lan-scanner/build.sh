@@ -12,7 +12,7 @@
 #           KEYSTORE, KEYSTORE_PASS signing key; updates only install over a version signed with the same key
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.1
+VERSION=1.2
 OUT=$PWD/build/out
 mkdir -p "$OUT"
 

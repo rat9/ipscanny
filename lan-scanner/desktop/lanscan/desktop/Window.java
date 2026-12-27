@@ -4,6 +4,7 @@ package lanscan.desktop;
 import lanscan.Host;
 import lanscan.Lan;
 import lanscan.Scan;
+import lanscan.SystemType;
 
 import javax.swing.*;
 import javax.swing.event.PopupMenuEvent;
@@ -17,6 +18,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.geom.Path2D;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
@@ -29,8 +31,8 @@ import java.util.Objects;
 
 /** The whole program: pick a network, press Scan, read the list. */
 final class Window extends JFrame {
-	private static final String[] COLUMNS = {"IP address", "Maker", "Name", "Services", "TTL", "Answers to", "Hardware address"};
-	private static final int[] WIDTHS = {125, 205, 200, 160, 45, 140, 140};
+	private static final String[] COLUMNS = {"IP address", "Maker", "Name", "Services", "System", "Hardware address"};
+	private static final int[] WIDTHS = {125, 205, 200, 160, 60, 140};
 
 	private final JComboBox<Lan> networks = new JComboBox<>();
 	private final JButton scanButton = new JButton("Scan");
@@ -48,6 +50,7 @@ final class Window extends JFrame {
 
 	private Scan scan;
 	private long startedAt;
+	private String sshUser = System.getProperty("user.name", "");
 
 	Window() {
 		super(Main.NAME);
@@ -73,8 +76,8 @@ final class Window extends JFrame {
 		table.getTableHeader().setReorderingAllowed(false);
 		TableRowSorter<Model> sorter = new TableRowSorter<>(model);
 		sorter.setComparator(0, Comparator.comparing((Host h) -> h.ip & 0xFFFFFFFFL));
-		sorter.setComparator(4, Comparator.comparingInt((Host h) -> h.ping.ttl < 0 ? Integer.MAX_VALUE : h.ping.ttl));
-		for (int i : new int[] {1, 2, 3, 5, 6}) {
+		sorter.setComparator(4, Comparator.comparing((Host h) -> h.system.type));
+		for (int i : new int[] {1, 2, 3, 5}) {
 			int column = i;
 			// devices without a value go last instead of first
 			sorter.setComparator(i, Comparator.comparing((Host h) -> {
@@ -117,7 +120,7 @@ final class Window extends JFrame {
 			@Override public void windowActivated(WindowEvent e) { if (scan == null) refreshNetworks(); }
 		});
 
-		setSize(1060, 560);
+		setSize(940, 560);
 		setMinimumSize(new Dimension(560, 300));
 		setLocationRelativeTo(null);
 		refreshNetworks();
@@ -214,11 +217,16 @@ final class Window extends JFrame {
 	private void addTableActions() {
 		JPopupMenu menu = new JPopupMenu();
 		JMenuItem open = menu.add("Open web page");
+		JMenuItem ssh = menu.add("Connect with SSH\u2026");
+		JMenuItem remoteDesktop = menu.add("Connect with Remote Desktop");
 		JMenuItem files = menu.add("Open shared folders");
-		menu.addSeparator();
+		JPopupMenu.Separator separator = new JPopupMenu.Separator();
+		menu.add(separator);
 		JMenuItem copyIp = menu.add("Copy IP address");
 		JMenuItem copyRow = menu.add("Copy row");
 		open.addActionListener(e -> openWeb());
+		ssh.addActionListener(e -> openSsh());
+		remoteDesktop.addActionListener(e -> openRemoteDesktop());
 		files.addActionListener(e -> openFiles());
 		copyIp.addActionListener(e -> copy(false));
 		copyRow.addActionListener(e -> copy(true));
@@ -229,8 +237,13 @@ final class Window extends JFrame {
 				int row = p == null ? -1 : table.rowAtPoint(p);
 				if (row >= 0 && !table.isRowSelected(row)) table.setRowSelectionInterval(row, row);
 				List<Host> hosts = selected();
-				open.setEnabled(hosts.size() == 1 && hosts.get(0).webUrl() != null);
-				files.setEnabled(hosts.size() == 1 && hosts.get(0).ports.contains(445));
+				// only what this device offers
+				Host host = hosts.size() == 1 ? hosts.get(0) : null;
+				open.setVisible(host != null && host.webUrl() != null);
+				ssh.setVisible(host != null && host.ports.contains(22));
+				remoteDesktop.setVisible(host != null && host.ports.contains(3389));
+				files.setVisible(host != null && host.ports.contains(445));
+				separator.setVisible(open.isVisible() || ssh.isVisible() || remoteDesktop.isVisible() || files.isVisible());
 				copyIp.setEnabled(!hosts.isEmpty());
 				copyRow.setEnabled(!hosts.isEmpty());
 			}
@@ -266,6 +279,27 @@ final class Window extends JFrame {
 		else launch(url);
 	}
 
+	private void openSsh() {
+		String address = selected().get(0).address(), user = sshUser;
+		do {
+			user = (String) JOptionPane.showInputDialog(this, "User name on " + address + ":", "Connect with SSH", JOptionPane.PLAIN_MESSAGE, null, null, user);
+			if (user == null) return;
+			user = user.trim();
+		} while (!Connect.isUserName(user));
+		sshUser = user;
+		start(Connect.ssh(address, user), Main.WINDOWS ? "Windows' OpenSSH client is not installed. Add it under Settings, Optional features."
+			: "No SSH client or terminal program found.");
+	}
+
+	private void openRemoteDesktop() {
+		start(Connect.remoteDesktop(selected().get(0).address()), "Install Remmina or KRDC to connect with Remote Desktop.");
+	}
+
+	private void start(List<String> command, String missing) {
+		if (command == null) JOptionPane.showMessageDialog(this, missing, Main.NAME, JOptionPane.INFORMATION_MESSAGE);
+		else run(command.toArray(new String[0]));
+	}
+
 	private void openFiles() {
 		String address = selected().get(0).address();
 		if (Main.WINDOWS) run("explorer.exe", "\\\\" + address);
@@ -293,7 +327,7 @@ final class Window extends JFrame {
 		for (Host h : selected()) {
 			if (s.length() > 0) s.append('\n');
 			if (!wholeRow) { s.append(h.address()); continue; }
-			for (int i = 0; i < COLUMNS.length; i++) s.append(i == 0 ? "" : "\t").append(Model.text(h, i));
+			for (int i = 0; i < COLUMNS.length; i++) s.append(i == 0 ? "" : "\t").append(i == 4 ? h.system.type.label : Model.text(h, i));
 		}
 		if (s.length() > 0) getToolkit().getSystemClipboard().setContents(new StringSelection(s.toString()), null);
 	}
@@ -355,22 +389,53 @@ final class Window extends JFrame {
 		}
 	}
 
+	/** Drawn in the colour of the text, so that it fits every theme and does not compete with the ping colours. */
+	private static final class Logo implements Icon {
+		private static final int SIZE = 16;
+		private final SystemType type;
+
+		Logo(SystemType type) {
+			this.type = type;
+		}
+
+		@Override public int getIconWidth() { return SIZE; }
+		@Override public int getIconHeight() { return SIZE; }
+		@Override public void paintIcon(Component c, Graphics graphics, int x, int y) {
+			Path2D path = new Path2D.Float(Path2D.WIND_EVEN_ODD);
+			type.draw(new SystemType.Outline() {
+				@Override public void move(float x, float y) { path.moveTo(x, y); }
+				@Override public void line(float x, float y) { path.lineTo(x, y); }
+				@Override public void curve(float x1, float y1, float x2, float y2, float x, float y) { path.curveTo(x1, y1, x2, y2, x, y); }
+				@Override public void close() { path.closePath(); }
+			});
+			Graphics2D g = (Graphics2D) graphics.create();
+			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			g.setColor(c.getForeground());
+			if (type == SystemType.UNKNOWN) g.setComposite(AlphaComposite.SrcOver.derive(0.4f));
+			g.translate(x, y);
+			g.scale(SIZE / 24.0, SIZE / 24.0);
+			g.fill(path);
+			g.dispose();
+		}
+	}
+
 	private static final class CellRenderer extends DefaultTableCellRenderer {
 		private final int column;
 
 		CellRenderer(int column) {
 			this.column = column;
-			if (column == 4) setHorizontalAlignment(RIGHT);
+			if (column == 4) setHorizontalAlignment(CENTER);
 			putClientProperty("html.disable", Boolean.TRUE); // names come from other devices
 		}
 
 		@Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int col) {
 			super.getTableCellRendererComponent(t, Model.text((Host) value, column), selected, false, row, col);
 			setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+			if (column == 4) setIcon(new Logo(((Host) value).system.type));
 			if (column == 0) setIcon(new Dot(((Host) value).ping.speed().rgb));
 			String text = getText();
 			// long texts are cut off in the column, so show them in full
-			setToolTipText(column == 0 ? ((Host) value).pingText() : column == 4 ? ((Host) value).ttlHint() : text.isEmpty() ? null : text);
+			setToolTipText(column == 0 ? ((Host) value).pingText() : column == 4 ? ((Host) value).system.text() : text.isEmpty() ? null : text);
 			return this;
 		}
 	}
@@ -384,8 +449,7 @@ final class Window extends JFrame {
 				case 2: return Objects.toString(h.name, "") + (h.self ? h.name == null ? "This device" : "  (this device)" : "");
 				case 1: return h.maker;
 				case 3: return h.services();
-				case 4: return h.ttlText();
-				case 5: return h.answers;
+				case 4: return ""; // a logo instead
 				default: return Objects.toString(h.mac, "");
 			}
 		}
