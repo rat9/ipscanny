@@ -13,7 +13,7 @@ final class Csv {
 		for (Host h : hosts) {
 			StringBuilder ports = new StringBuilder();
 			for (int p : h.ports) ports.append(ports.length() == 0 ? "" : " ").append(p);
-			row(s, h.address(), h.name, h.maker, h.mac, h.ping.answered() ? String.valueOf(h.ping.ms) : "", h.ttlText(), h.answers, ports.toString());
+			row(s, h.address(), h.name, h.maker, h.mac, h.ping.answered() && !h.self ? String.valueOf(h.ping.ms) : "", h.ttlText(), h.answers, ports.toString());
 		}
 		return s.toString();
 	}

@@ -1,9 +1,7 @@
 // LAN Scanner - derived from Angry IP Scanner (https://angryip.org). Licensed under GPLv2, see LICENSE.
 package lanscan;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -12,7 +10,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
@@ -31,19 +28,29 @@ public final class KernelArpDiscovery implements Discovery {
 	/** An old entry is first trusted for 5 seconds and only then checked. */
 	private static final int STALE_MS = 9500;
 
-	private final int threads;
-
-	/** @param threads how many addresses to check at once if the neighbour table is not available */
-	public KernelArpDiscovery(int threads) {
-		this.threads = threads;
+	public static final class Neighbour {
+		/** Null if the address did not answer. */
+		public String mac;
+		/** REACHABLE: answered just now. FAILED: no answer. Anything else: not sure yet. */
+		public String state;
 	}
 
-	private static final class Neighbour {
-		String mac, state;
+	public interface NeighbourTable {
+		/** @return null if the system does not let us read the table */
+		Map<Integer, Neighbour> read(Lan lan) throws InterruptedException;
+	}
+
+	private final int threads;
+	private final NeighbourTable neighbours;
+
+	/** @param threads how many addresses to check at once if the neighbour table is not available */
+	public KernelArpDiscovery(int threads, NeighbourTable neighbours) {
+		this.threads = threads;
+		this.neighbours = neighbours;
 	}
 
 	@Override public void discover(Lan lan, List<Integer> targets, Sink sink) throws Exception {
-		if (neighbours(lan) == null) {
+		if (neighbours.read(lan) == null) {
 			new ProbeDiscovery(threads).discover(lan, targets, sink);
 			return;
 		}
@@ -68,7 +75,7 @@ public final class KernelArpDiscovery implements Discovery {
 		while (!open.isEmpty()) {
 			Thread.sleep(200);
 			long waited = (System.nanoTime() - start) / 1_000_000L;
-			Map<Integer, Neighbour> table = neighbours(lan);
+			Map<Integer, Neighbour> table = neighbours.read(lan);
 			if (table == null) throw new IOException("Cannot read the neighbour table");
 			for (Integer ip : new ArrayList<>(open)) {
 				Neighbour n = table.get(ip);
@@ -109,7 +116,7 @@ public final class KernelArpDiscovery implements Discovery {
 	/** Tries the ports of an address that seems dead. It stays out of the list unless something answers. */
 	private void checkDead(Lan lan, int ip, Sink sink, Set<Integer> reported) throws Exception {
 		if (!PortProbe.run(ip, Defaults.allPorts(), Defaults.PORT_TIMEOUT_MS, true).answered() || !reported.add(ip)) return;
-		Map<Integer, Neighbour> table = neighbours(lan);
+		Map<Integer, Neighbour> table = neighbours.read(lan);
 		Neighbour n = table == null ? null : table.get(ip);
 		sink.found(ip, n == null ? null : n.mac, PingCommand.ping(ip));
 	}
@@ -122,32 +129,6 @@ public final class KernelArpDiscovery implements Discovery {
 				catch (IOException ignored) { /* reports an earlier address that did not answer */ }
 				Thread.sleep(1);
 			}
-		}
-	}
-
-	/** @return null if the "ip" command is missing or may not read the table */
-	private Map<Integer, Neighbour> neighbours(Lan lan) throws InterruptedException {
-		Map<Integer, Neighbour> result = new HashMap<>();
-		try {
-			Process process = new ProcessBuilder("ip", "-4", "neigh", "show", "dev", lan.nic.getName())
-				.redirectErrorStream(true).start();
-			try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
-				String line;
-				while ((line = in.readLine()) != null) {
-					// 192.168.1.1 lladdr aa:bb:cc:dd:ee:ff REACHABLE
-					String[] words = line.trim().split("\\s+");
-					if (!words[0].matches("[0-9.]+")) return null; // an error message, e.g. "Permission denied"
-					Neighbour n = new Neighbour();
-					n.state = words[words.length - 1];
-					for (int i = 1; i < words.length - 1; i++)
-						if (words[i].equals("lladdr")) n.mac = words[i + 1].toUpperCase(Locale.ROOT);
-					result.put(Lan.toInt(InetAddress.getByName(words[0])), n);
-				}
-			}
-			return process.waitFor() == 0 ? result : null;
-		}
-		catch (IOException e) {
-			return null;
 		}
 	}
 }

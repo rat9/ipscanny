@@ -8,6 +8,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
@@ -118,7 +119,7 @@ public final class MainActivity extends Activity {
 				});
 			}
 		};
-		current[0] = new Scan(lan, new KernelArpDiscovery(Defaults.PHONE_THREADS), listener).self(android.os.Build.MODEL, android.os.Build.MANUFACTURER);
+		current[0] = new Scan(lan, new KernelArpDiscovery(Defaults.PHONE_THREADS, new NetlinkNeighbours()), listener).self(android.os.Build.MODEL, android.os.Build.MANUFACTURER);
 		LinkProperties properties = network == null ? null : connectivity().getLinkProperties(network);
 		if (properties != null) current[0].dnsServers(properties.getDnsServers());
 		scan = current[0];
@@ -204,7 +205,7 @@ public final class MainActivity extends Activity {
 			labels.add("Copy name");
 			actions.add(() -> copy(host.name));
 		}
-		new AlertDialog.Builder(this).setTitle(host.name == null ? host.address() : host.name)
+		new AlertDialog.Builder(this).setTitle((host.name == null ? host.address() : host.name) + "\n" + host.pingText())
 			.setItems(labels.toArray(new String[0]), (dialog, which) -> actions.get(which).run()).show();
 	}
 
@@ -234,6 +235,12 @@ public final class MainActivity extends Activity {
 				title.setTextSize(16);
 				detail.setTextAppearance(android.R.style.TextAppearance_DeviceDefault_Small);
 				detail.setTextSize(14);
+				GradientDrawable dot = new GradientDrawable();
+				dot.setShape(GradientDrawable.OVAL);
+				dot.setSize(dp(12), dp(12));
+				title.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+				title.setCompoundDrawablePadding(dp(10));
+				detail.setPadding(dp(22), 0, 0, 0);
 				row.addView(title);
 				row.addView(detail);
 			}
@@ -243,10 +250,13 @@ public final class MainActivity extends Activity {
 			if (h.self) details.add("This device");
 			details.add(h.maker);
 			if (!h.ports.isEmpty()) details.add(h.services());
-			if (!h.self && h.ping.answered()) details.add(h.pingText() + ", TTL " + h.ttlText());
+			if (!h.self && h.ping.answered()) details.add("TTL " + h.ttlText());
 			if (!h.answers.isEmpty()) details.add("Answers: " + h.answers);
 			if (h.mac != null) details.add(h.mac);
-			((TextView) row.getChildAt(0)).setText(h.name == null ? h.address() : h.name);
+			TextView title = (TextView) row.getChildAt(0);
+			title.setText(h.name == null ? h.address() : h.name);
+			((GradientDrawable) title.getCompoundDrawablesRelative()[0]).setColor(0xFF000000 | h.ping.speed().rgb);
+			title.setContentDescription(title.getText() + ", " + h.pingText());
 			TextView detail = (TextView) row.getChildAt(1);
 			detail.setText(String.join("  \u00b7  ", details));
 			detail.setVisibility(details.isEmpty() ? View.GONE : View.VISIBLE);

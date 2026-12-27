@@ -91,7 +91,8 @@ public final class Lan {
 			if (s.length() > 0) s.append(':');
 			s.append(String.format(Locale.ROOT, "%02X", b & 0xFF));
 		}
-		return any == 0 ? null : s.toString();
+		// Android gives apps the second one instead of the phone's own address
+		return any == 0 || s.toString().equals("02:00:00:00:00:00") ? null : s.toString();
 	}
 
 	public static int toInt(InetAddress address) {

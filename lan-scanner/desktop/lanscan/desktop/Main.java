@@ -40,7 +40,7 @@ public final class Main {
 	}
 
 	private static Discovery discovery() {
-		return WINDOWS ? new WindowsDiscovery() : new KernelArpDiscovery(Defaults.THREADS);
+		return WINDOWS ? new WindowsDiscovery() : new KernelArpDiscovery(Defaults.THREADS, new IpCommandNeighbours());
 	}
 
 	/** Scans the main network and prints the result, for use without a desktop. */

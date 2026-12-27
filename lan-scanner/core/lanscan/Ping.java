@@ -15,6 +15,35 @@ public final class Ping {
 		this.ttl = ttl;
 	}
 
+	public interface Once { Ping ping() throws InterruptedException; }
+
+	/** Pings again while the answer is slow, and returns the fastest one. */
+	public static Ping best(Once once) throws InterruptedException {
+		Ping best = once.ping();
+		for (int i = 1; i < Defaults.PING_TRIES && best.ms >= Defaults.SLOW_MS; i++) {
+			Ping next = once.ping();
+			if (next.answered() && next.ms < best.ms) best = next;
+		}
+		return best;
+	}
+
+	/** For the colour of the icon. */
+	public enum Speed {
+		FAST(0x2E9E44, "Fast"), SLOW(0xF2B600, "Slow"), VERY_SLOW(0xD93025, "Very slow"), NO_ANSWER(0x9AA0A6, "Found, but does not answer pings");
+
+		public final int rgb;
+		public final String label;
+
+		Speed(int rgb, String label) {
+			this.rgb = rgb;
+			this.label = label;
+		}
+	}
+
+	public Speed speed() {
+		return !answered() ? Speed.NO_ANSWER : ms < Defaults.SLOW_MS ? Speed.FAST : ms <= Defaults.VERY_SLOW_MS ? Speed.SLOW : Speed.VERY_SLOW;
+	}
+
 	public boolean answered() {
 		return ms >= 0;
 	}

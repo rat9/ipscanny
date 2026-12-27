@@ -17,6 +17,11 @@ public final class Defaults {
 	public static final int PHONE_THREADS = 100;
 
 	public static final int PING_TIMEOUT_MS = 1000;
+	/** Ping colours: green below the first value, yellow up to the second, red above. Devices on a cable take 1 to 10 ms. */
+	public static final int SLOW_MS = 20, VERY_SLOW_MS = 100;
+	/** Phones save power and can be slow to answer once, so a slow ping is repeated and the fastest one counts. */
+	public static final int PING_TRIES = 3;
+
 	public static final int PORT_TIMEOUT_MS = 1000;
 	public static final int NAME_TIMEOUT_MS = 1500;
 	/** Reverse DNS has no timeout of its own, so give up waiting after this long. */

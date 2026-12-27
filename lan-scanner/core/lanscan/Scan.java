@@ -86,7 +86,7 @@ public final class Scan {
 			listener.onProgress(0, targets.size());
 			dnsServers.add((lan.self & Lan.mask(lan.prefix)) + 1); // usually the router, which knows names even if another DNS is set
 			announcements = announcements();
-			inspect(lan.self, ownMac(), Ping.NONE, true);
+			inspect(lan.self, ownMac(), new Ping(0, -1), true);
 			discovery.discover(lan, targets, new Discovery.Sink() {
 				@Override public void found(int ip, String mac, Ping ping) {
 					if (!stopped) inspect(ip, mac, ping, false);

@@ -52,8 +52,10 @@ public final class Host {
 		return null;
 	}
 
+	/** Explains the colour of the icon. */
 	public String pingText() {
-		return !ping.answered() ? "" : ping.ms == 0 ? "<1 ms" : ping.ms + " ms";
+		if (self) return "This device";
+		return ping.speed().label + (!ping.answered() ? "" : ping.ms == 0 ? ": less than 1 ms" : ": " + ping.ms + " ms");
 	}
 
 	public String ttlText() {

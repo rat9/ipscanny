@@ -13,6 +13,10 @@ public final class PingCommand {
 	private PingCommand() {}
 
 	public static Ping ping(int ip) throws InterruptedException {
+		return Ping.best(() -> once(ip));
+	}
+
+	private static Ping once(int ip) throws InterruptedException {
 		Process process = null;
 		try {
 			process = new ProcessBuilder("ping", "-n", "-c", "1", "-W", "1", Lan.format(ip)).redirectErrorStream(true).start();

@@ -12,13 +12,14 @@ import lanscan.Lan;
 import lanscan.Ping;
 import lanscan.PortProbe;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * Finds devices with ARP, which every IPv4 device on the same network has to answer,
@@ -36,8 +37,12 @@ final class WindowsDiscovery implements Discovery {
 	}
 
 	private static final int ERROR_BAD_NET_NAME = 67;
+	/** Normal is about 5 seconds: 3 for ARP, then the ports. */
+	private static final long BATCH_LIMIT_S = 15;
 
 	private final Semaphore deadHosts = new Semaphore(Defaults.DEAD_HOST_THREADS);
+	/** Few devices need a ping at the same time, because ARP sorts out the dead addresses first. */
+	private final Semaphore pings = new Semaphore(32);
 	private final IpHlpApi api = Native.load("iphlpapi", IpHlpApi.class);
 
 	@Override public void discover(Lan lan, List<Integer> targets, Sink sink) throws Exception {
@@ -55,47 +60,67 @@ final class WindowsDiscovery implements Discovery {
 					return null;
 				}));
 			}
-			for (Future<?> job : jobs) job.get();
+			// every step has its own time limit, but a native call that hangs must not hang the whole scan
+			long deadline = System.nanoTime() + (BATCH_LIMIT_S * (1 + targets.size() / Defaults.THREADS)) * 1_000_000_000L;
+			for (Future<?> job : jobs) {
+				try { job.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS); }
+				catch (TimeoutException e) { /* leave out this address; the finished ones still count */ }
+			}
 		}
 		finally {
 			pool.shutdownNow();
 		}
 	}
 
-	private void check(Lan lan, int ip, Sink sink) throws IOException {
+	private void check(Lan lan, int ip, Sink sink) throws Exception {
 		Memory mac = new Memory(8);
-		mac.clear();
-		IntByReference length = new IntByReference(6);
-		// naming our own address makes Windows use this adapter, also when several could reach the target
-		int error = api.SendARP(networkOrder(ip), networkOrder(lan.self), mac, length);
+		int error = arp(lan, ip, mac);
 		if (Thread.currentThread().isInterrupted()) return;
-		if (error == ERROR_BAD_NET_NAME) {
-			// it seems dead, but try its ports too; that also wakes up some sleeping devices
-			deadHosts.acquireUninterruptibly();
+		if (error == 0) {
+			Ping ping = ping(ip);
+			// SendARP may answer from Windows' memory. A device that ignores pings has to prove it is still there.
+			if (ping.answered() || !isGone(lan, ip)) sink.found(ip, Lan.formatMac(mac.getByteArray(0, 6)), ping);
+			return;
+		}
+		// Either the address seems dead, or ARP does not work here. Its ports are tried too, which also wakes up
+		// some sleeping devices.
+		Ping ping = error == ERROR_BAD_NET_NAME ? Ping.NONE : ping(ip);
+		if (!ping.answered()) {
+			deadHosts.acquire();
 			try {
 				if (!PortProbe.run(ip, Defaults.allPorts(), Defaults.PORT_TIMEOUT_MS, true).answered()) return;
 			}
 			finally {
 				deadHosts.release();
 			}
-			length.setValue(6);
-			error = api.SendARP(networkOrder(ip), networkOrder(lan.self), mac, length);
-			sink.found(ip, error == 0 ? Lan.formatMac(mac.getByteArray(0, 6)) : macFromTable(ip), ping(ip));
-			return;
+			ping = ping(ip);
 		}
-		Ping ping = ping(ip);
-		if (error != 0 || length.getValue() != 6) {
-			// ARP itself does not work on this adapter, which says nothing about the device
-			if (ping.answered() || PortProbe.run(ip, Defaults.allPorts(), Defaults.PORT_TIMEOUT_MS, true).answered()) sink.found(ip, macFromTable(ip), ping);
-			return;
+		sink.found(ip, macOfLiveDevice(lan, ip), ping);
+	}
+
+	/** @return 0 if the device answered, otherwise a Windows error code */
+	private int arp(Lan lan, int ip, Memory mac) {
+		mac.clear();
+		IntByReference length = new IntByReference(6);
+		// naming our own address makes Windows use this adapter, also when several could reach the target
+		int error = api.SendARP(networkOrder(ip), networkOrder(lan.self), mac, length);
+		return error == 0 && length.getValue() != 6 ? -1 : error;
+	}
+
+	/** The device is there, so its hardware address can be found; a busy network may only need another try. */
+	private String macOfLiveDevice(Lan lan, int ip) throws InterruptedException {
+		Memory mac = new Memory(8);
+		for (int attempt = 0; attempt < 4; attempt++) {
+			if (attempt > 0) Thread.sleep(300);
+			if (arp(lan, ip, mac) == 0) return Lan.formatMac(mac.getByteArray(0, 6));
+			String noted = macFromTable(ip);
+			if (noted != null) return noted;
 		}
-		// SendARP may answer from Windows' memory. A device that ignores pings has to prove it is still there.
-		if (!ping.answered() && isGone(lan, ip)) return;
-		sink.found(ip, Lan.formatMac(mac.getByteArray(0, 6)), ping);
+		return null;
 	}
 
 	/** Second way to the hardware address: Windows notes it down when it talks to a device, e.g. to ping it. */
-	private String macFromTable(int ip) {
+	private synchronized String macFromTable(int ip) {
 		IntByReference size = new IntByReference(0);
 		api.GetIpNetTable(null, size, false); // only tells the size
 		Memory table = new Memory(size.getValue() + 64 * 24 + 4); // room for a few entries that appear meanwhile
@@ -124,7 +149,13 @@ final class WindowsDiscovery implements Discovery {
 		}
 	}
 
-	private Ping ping(int ip) {
+	private Ping ping(int ip) throws InterruptedException {
+		pings.acquire();
+		try { return Ping.best(() -> pingOnce(ip)); }
+		finally { pings.release(); }
+	}
+
+	private Ping pingOnce(int ip) {
 		Pointer handle = api.IcmpCreateFile();
 		if (handle == null || Pointer.nativeValue(handle) == -1L) return Ping.NONE;
 		try {

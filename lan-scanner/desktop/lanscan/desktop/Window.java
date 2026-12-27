@@ -29,8 +29,8 @@ import java.util.Objects;
 
 /** The whole program: pick a network, press Scan, read the list. */
 final class Window extends JFrame {
-	private static final String[] COLUMNS = {"IP address", "Maker", "Name", "Services", "Ping", "TTL", "Answers to", "Hardware address"};
-	private static final int[] WIDTHS = {105, 200, 190, 150, 55, 40, 135, 135};
+	private static final String[] COLUMNS = {"IP address", "Maker", "Name", "Services", "TTL", "Answers to", "Hardware address"};
+	private static final int[] WIDTHS = {125, 205, 200, 160, 45, 140, 140};
 
 	private final JComboBox<Lan> networks = new JComboBox<>();
 	private final JButton scanButton = new JButton("Scan");
@@ -73,9 +73,8 @@ final class Window extends JFrame {
 		table.getTableHeader().setReorderingAllowed(false);
 		TableRowSorter<Model> sorter = new TableRowSorter<>(model);
 		sorter.setComparator(0, Comparator.comparing((Host h) -> h.ip & 0xFFFFFFFFL));
-		sorter.setComparator(4, Comparator.comparingInt((Host h) -> h.ping.answered() ? h.ping.ms : Integer.MAX_VALUE));
-		sorter.setComparator(5, Comparator.comparingInt((Host h) -> h.ping.ttl < 0 ? Integer.MAX_VALUE : h.ping.ttl));
-		for (int i : new int[] {1, 2, 3, 6, 7}) {
+		sorter.setComparator(4, Comparator.comparingInt((Host h) -> h.ping.ttl < 0 ? Integer.MAX_VALUE : h.ping.ttl));
+		for (int i : new int[] {1, 2, 3, 5, 6}) {
 			int column = i;
 			// devices without a value go last instead of first
 			sorter.setComparator(i, Comparator.comparing((Host h) -> {
@@ -337,21 +336,41 @@ final class Window extends JFrame {
 		return image;
 	}
 
+	/** The icon in front of each device; its colour tells how fast it answered the ping. */
+	private static final class Dot implements Icon {
+		private final Color color;
+
+		Dot(int rgb) {
+			color = new Color(rgb);
+		}
+
+		@Override public int getIconWidth() { return 14; }
+		@Override public int getIconHeight() { return 12; }
+		@Override public void paintIcon(Component c, Graphics graphics, int x, int y) {
+			Graphics2D g = (Graphics2D) graphics.create();
+			g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+			g.setColor(color);
+			g.fillOval(x, y, 12, 12);
+			g.dispose();
+		}
+	}
+
 	private static final class CellRenderer extends DefaultTableCellRenderer {
 		private final int column;
 
 		CellRenderer(int column) {
 			this.column = column;
-			if (column == 4 || column == 5) setHorizontalAlignment(RIGHT);
+			if (column == 4) setHorizontalAlignment(RIGHT);
 			putClientProperty("html.disable", Boolean.TRUE); // names come from other devices
 		}
 
 		@Override public Component getTableCellRendererComponent(JTable t, Object value, boolean selected, boolean focus, int row, int col) {
 			super.getTableCellRendererComponent(t, Model.text((Host) value, column), selected, false, row, col);
 			setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+			if (column == 0) setIcon(new Dot(((Host) value).ping.speed().rgb));
 			String text = getText();
 			// long texts are cut off in the column, so show them in full
-			setToolTipText(column == 5 ? ((Host) value).ttlHint() : text.isEmpty() ? null : text);
+			setToolTipText(column == 0 ? ((Host) value).pingText() : column == 4 ? ((Host) value).ttlHint() : text.isEmpty() ? null : text);
 			return this;
 		}
 	}
@@ -365,9 +384,8 @@ final class Window extends JFrame {
 				case 2: return Objects.toString(h.name, "") + (h.self ? h.name == null ? "This device" : "  (this device)" : "");
 				case 1: return h.maker;
 				case 3: return h.services();
-				case 4: return h.self ? "" : h.pingText();
-				case 5: return h.ttlText();
-				case 6: return h.answers;
+				case 4: return h.ttlText();
+				case 5: return h.answers;
 				default: return Objects.toString(h.mac, "");
 			}
 		}

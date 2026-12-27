@@ -19,7 +19,7 @@ Double-click a device (on Android: tap it) to open its web page. Right-click for
 | Very large ranges | At most a /22 (1022 addresses) around this device |
 | Which range | The network of the primary card, the one that leads to the internet. Others can be picked from the list. |
 | Pinging method | All that fit a local network, together: ARP, ICMP ping, TCP and UDP. The list shows which ones each device answered, and the TTL. |
-| Ping count and timeout | ARP: up to the system. The others: once, 1 second |
+| Ping count and timeout | ARP: up to the system. Others: 1 second; a slow ping is repeated |
 | Scan dead hosts | Always on: their ports are checked too. Only devices that answer something are listed. |
 | Threads and delay | 256 on computers, 100 on phones, no delay |
 | Ports | Always checked: 21 FTP, 22 SSH, 23 Telnet, 80/443/8080/8443 web, 445 file sharing, 554 camera, 3389 Remote Desktop, 5900 VNC, 9100 printer. 1 second timeout |
@@ -27,6 +27,12 @@ Double-click a device (on Android: tap it) to open its web page. Right-click for
 | Dead hosts, columns, fetchers, openers, plugins | Gone |
 
 These values are in `core/lanscan/Defaults.java` and the `Discovery` classes.
+
+## The colored icon
+
+It shows how fast the device answered a ping: green under 20 ms, yellow 20 to 100 ms, red over 100 ms,
+gray if it was found another way but does not answer pings. A slow ping is repeated and the fastest of 3 counts.
+Point at the address to see the time (on Android: tap the device).
 
 ## Who made it?
 
@@ -45,8 +51,8 @@ nobody can tell its maker, and the list shows "Hidden (random address)".
 
 ## Limits
 
-- On Android, hardware addresses are only visible because the app targets Android 10. Do not raise
-  `targetSdkVersion`: from 30 on, Android hides them and most makers with them. Google Play does not accept such an app.
+- On Android, hardware addresses are only visible because the app targets Android 12. Do not raise
+  `targetSdkVersion`: from 32 on, Android hides them and most makers with them. Google Play does not accept such an app.
 - On Linux and Android, a device that left less than about half a minute ago can still be listed.
 - IPv4 only.
 
