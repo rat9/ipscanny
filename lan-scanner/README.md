@@ -5,7 +5,11 @@ A simple scanner for the network you are connected to. It is a cut-down relative
 
 Press **Scan**. That is all: there is no settings screen.
 
-- **Windows:** extract the whole zip, then start `LAN Scanner.exe`.
+[Download the latest version](https://github.com/rat9/ipscanny/releases/latest)
+
+- **Windows:** open `LAN-Scanner-...-windows-setup.exe`. It installs for you only, needs no administrator rights and then
+  starts. Windows may warn about an unknown publisher, because the file is not signed: choose **More info**, then
+  **Run anyway**. Or without installing: extract the whole zip, then start `LAN Scanner.exe`.
 - **Linux:** unpack the tar.gz, then start `lan-scanner`. `lan-scanner --text` prints the list without a window.
 - **Android 8 or later:** open the APK file and allow the installation.
 

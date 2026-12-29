@@ -1,12 +1,12 @@
 #!/bin/bash
 # Builds the packages into lan-scanner/build/out. Runs on Linux.
 #
-#   ./build.sh desktop    Windows zip and Linux tar.gz, each with its own Java runtime
+#   ./build.sh desktop    Windows setup and zip, and Linux tar.gz, each with its own Java runtime
 #   ./build.sh android    APK, signed if KEYSTORE is set
 #
-# If packaging/logo.png exists, it becomes the app icon and is shown in the corner of the window.
+# packaging/logo.jpg becomes the app icon and is shown in the corner of the window.
 #
-# Tools:    JDK 21, zip, imagemagick, gcc-mingw-w64-x86-64, aapt (with aapt2), zipalign, apksigner
+# Tools:    JDK 21, zip, imagemagick, gcc-mingw-w64-x86-64, nsis, aapt (with aapt2), zipalign, apksigner
 # Settings: JNA=jna-5.9.0.jar
 #           JDK_WINDOWS, JDK_LINUX  unpacked Temurin JDKs of the same version
 #           ANDROID_JAR             android.jar of platform 34
@@ -14,34 +14,34 @@
 #           KEYSTORE, KEYSTORE_PASS signing key; updates only install over a version signed with the same key
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.6
+VERSION=1.7
 OUT=$PWD/build/out
 mkdir -p "$OUT"
 
-LOGO=packaging/logo.png
-
-# logo SIZE BOX FILE: the logo without its empty border, as large as fits into BOX, centered on a transparent square
+# logo SIZE FILE: a rounded square. The thin lines of the whole logo blur when small, so small sizes show only the face.
 logo() {
-	convert "$LOGO" -trim +repage -background none -filter Lanczos -resize "$2x$2" -gravity center -extent "$1x$1" "PNG32:$3"
+	local crop=840x840+174+180 big=$(($1 * 8))
+	[ "$1" -lt 48 ] || crop=1130x1130+27+27
+	[ "${3:-}" != face ] || crop=840x840+174+180
+	convert packaging/logo.jpg -crop $crop +repage -filter Lanczos -resize "$1x$1" \
+		\( -size "${big}x$big" xc:black -fill white -draw "roundrectangle 0,0 $((big - 1)),$((big - 1)) $((big / 5)),$((big / 5))" -resize "$1x$1" \) \
+		-alpha off -compose CopyOpacity -composite -strip "PNG32:$2"
 }
 
 desktop() {
 	local W=$PWD/build/desktop
-	rm -rf "$W"; mkdir -p "$W/classes" "$W/icons"
+	rm -rf "$W"; mkdir -p "$W/classes"
 	javac --release 21 -encoding UTF-8 -cp "$JNA" -d "$W/classes" core/lanscan/*.java desktop/lanscan/desktop/*.java
 	cp core-res/makers.txt "$W/classes/"
-	if [ -f "$LOGO" ]; then
-		local size
-		mkdir "$W/classes/logo"
-		for size in 16 24 32 48 256; do logo $size $size "$W/classes/logo/$size.png"; done
-	fi
+	local size
+	mkdir "$W/classes/logo"
+	for size in 16 24 32 48 256; do logo $size "$W/classes/logo/$size.png"; done
+	logo 64 "$W/classes/logo/corner.png" face
 	# JNA is used on Windows only, so its other native libraries are left out
 	(cd "$W/classes" && unzip -qo "$JNA" 'com/sun/jna/*.class' 'com/sun/jna/win32-x86-64/*' 'com/sun/jna/ptr/*' 'com/sun/jna/win32/*' 'com/sun/jna/internal/*')
 	jar --create --file "$W/lanscanner.jar" --main-class lanscan.desktop.Main -C "$W/classes" .
 
-	javac -encoding UTF-8 -cp "$W/classes" -d "$W/tools" packaging/IconFile.java
-	java -Djava.awt.headless=true -cp "$W/tools:$W/classes" lanscan.desktop.IconFile "$W/icons"
-	convert "$W"/icons/{16,32,48,256}.png "$W/icon.ico"
+	convert "$W"/classes/logo/{16,24,32,48,256}.png "$W/icon.ico"
 	x86_64-w64-mingw32-windres -I "$W" packaging/launcher.rc -O coff -o "$W/launcher.res"
 	x86_64-w64-mingw32-gcc -O2 -s -municode -mwindows packaging/launcher.c "$W/launcher.res" -o "$W/launcher.exe"
 
@@ -56,8 +56,9 @@ desktop() {
 	done
 	cp "$W/launcher.exe" "$W/windows/LAN Scanner/LAN Scanner.exe"
 	install -m 755 packaging/lan-scanner.sh "$W/linux/LAN Scanner/lan-scanner"
-	rm -f "$OUT"/LAN-Scanner-*-{windows.zip,linux.tar.gz}
+	rm -f "$OUT"/LAN-Scanner-*-{windows.zip,windows-setup.exe,linux.tar.gz}
 	(cd "$W/windows" && zip -qr "$OUT/LAN-Scanner-$VERSION-windows.zip" .)
+	makensis -V2 -DVERSION=$VERSION "-DFILES=$W/windows/LAN Scanner" "-DICON=$W/icon.ico" "-DOUT=$OUT/LAN-Scanner-$VERSION-windows-setup.exe" packaging/installer.nsi
 	tar czf "$OUT/LAN-Scanner-$VERSION-linux.tar.gz" -C "$W/linux" "LAN Scanner"
 }
 
@@ -65,12 +66,10 @@ android() {
 	local W=$PWD/build/android apk="$OUT/LAN-Scanner-$VERSION-android.apk"
 	rm -rf "$W"; mkdir -p "$W/classes" "$W/dex"
 	cp -r android/res "$W/res"
-	if [ -f "$LOGO" ]; then
-		rm "$W/res/drawable/icon_foreground.xml"
-		mkdir "$W/res/drawable-xxxhdpi"
-		logo 432 264 "$W/res/drawable-xxxhdpi/icon_foreground.png" # the launcher may cut off everything outside the middle
-		logo 112 112 "$W/res/drawable-xxxhdpi/logo.png"
-	fi
+	mkdir "$W/res/drawable-xxxhdpi"
+	# launchers cut the icon to their own shape and show at most the middle two thirds; the background has the logo's color
+	convert packaging/logo.jpg -resize 300x300 -background '#000008' -gravity center -extent 432x432 -strip "$W/res/drawable-xxxhdpi/icon_foreground.png"
+	logo 128 "$W/res/drawable-xxxhdpi/logo.png" face
 	aapt2 compile --dir "$W/res" -o "$W/res.zip"
 	aapt2 link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml -o "$W/app.apk" "$W/res.zip"
 	javac --release 11 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d "$W/classes" core/lanscan/*.java android/lanscan/android/*.java

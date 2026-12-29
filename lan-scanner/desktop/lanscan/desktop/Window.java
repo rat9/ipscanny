@@ -66,7 +66,7 @@ final class Window extends JFrame {
 	Window() {
 		super(Main.NAME);
 		setDefaultCloseOperation(EXIT_ON_CLOSE);
-		setIconImages(List.of(icon(16), icon(32), icon(48), icon(256)));
+		setIconImages(List.of(logo("16"), logo("24"), logo("32"), logo("48"), logo("256")));
 
 		JPanel top = new JPanel(new BorderLayout(8, 0));
 		top.setBorder(BorderFactory.createEmptyBorder(10, 10, 8, 10));
@@ -74,8 +74,7 @@ final class Window extends JFrame {
 		label.setLabelFor(networks);
 		label.setDisplayedMnemonic('N');
 		JPanel corner = new JPanel(new BorderLayout(10, 0));
-		if (Window.class.getResource("/logo/24.png") != null)
-			corner.add(new JLabel(new ImageIcon(new java.awt.image.BaseMultiResolutionImage(icon(24), icon(48)))), BorderLayout.WEST);
+		corner.add(new JLabel(new ImageIcon(new java.awt.image.BaseMultiResolutionImage(logo("32"), logo("corner")))), BorderLayout.WEST);
 		corner.add(label, BorderLayout.CENTER);
 		top.add(corner, BorderLayout.WEST);
 		top.add(networks, BorderLayout.CENTER);
@@ -369,28 +368,9 @@ final class Window extends JFrame {
 		}
 	}
 
-	/** The logo, or a drawn icon when the app was built without one. */
-	static Image icon(int size) {
-		java.net.URL logo = Window.class.getResource("/logo/" + size + ".png");
-		if (logo != null) {
-			try { return javax.imageio.ImageIO.read(logo); }
-			catch (java.io.IOException e) { /* then the drawn one */ }
-		}
-		java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-		Graphics2D g = image.createGraphics();
-		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-		g.scale(size / 48.0, size / 48.0);
-		g.setColor(new Color(0x1565C0));
-		g.fillRoundRect(1, 1, 46, 46, 14, 14);
-		g.setColor(Color.WHITE);
-		g.setStroke(new BasicStroke(3));
-		g.drawLine(24, 24, 12, 34);
-		g.drawLine(24, 24, 36, 34);
-		g.drawLine(24, 24, 24, 12);
-		for (int[] p : new int[][] {{24, 24, 7}, {12, 35, 5}, {36, 35, 5}, {24, 12, 5}})
-			g.fillOval(p[0] - p[2], p[1] - p[2], 2 * p[2], 2 * p[2]);
-		g.dispose();
-		return image;
+	/** The build makes these from packaging/logo.jpg. */
+	private static Image logo(String name) {
+		return new ImageIcon(Window.class.getResource("/logo/" + name + ".png")).getImage();
 	}
 
 	/** The icon in front of each device; its colour tells how fast it answered the ping. */
