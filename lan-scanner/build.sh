@@ -4,6 +4,8 @@
 #   ./build.sh desktop    Windows zip and Linux tar.gz, each with its own Java runtime
 #   ./build.sh android    APK, signed if KEYSTORE is set
 #
+# If packaging/logo.png exists, it becomes the app icon and is shown in the corner of the window.
+#
 # Tools:    JDK 21, zip, imagemagick, gcc-mingw-w64-x86-64, aapt (with aapt2), zipalign, apksigner
 # Settings: JNA=jna-5.9.0.jar
 #           JDK_WINDOWS, JDK_LINUX  unpacked Temurin JDKs of the same version
@@ -16,11 +18,23 @@ VERSION=1.6
 OUT=$PWD/build/out
 mkdir -p "$OUT"
 
+LOGO=packaging/logo.png
+
+# logo SIZE BOX FILE: the logo without its empty border, as large as fits into BOX, centered on a transparent square
+logo() {
+	convert "$LOGO" -trim +repage -background none -filter Lanczos -resize "$2x$2" -gravity center -extent "$1x$1" "PNG32:$3"
+}
+
 desktop() {
 	local W=$PWD/build/desktop
 	rm -rf "$W"; mkdir -p "$W/classes" "$W/icons"
 	javac --release 21 -encoding UTF-8 -cp "$JNA" -d "$W/classes" core/lanscan/*.java desktop/lanscan/desktop/*.java
 	cp core-res/makers.txt "$W/classes/"
+	if [ -f "$LOGO" ]; then
+		local size
+		mkdir "$W/classes/logo"
+		for size in 16 24 32 48 256; do logo $size $size "$W/classes/logo/$size.png"; done
+	fi
 	# JNA is used on Windows only, so its other native libraries are left out
 	(cd "$W/classes" && unzip -qo "$JNA" 'com/sun/jna/*.class' 'com/sun/jna/win32-x86-64/*' 'com/sun/jna/ptr/*' 'com/sun/jna/win32/*' 'com/sun/jna/internal/*')
 	jar --create --file "$W/lanscanner.jar" --main-class lanscan.desktop.Main -C "$W/classes" .
@@ -50,7 +64,14 @@ desktop() {
 android() {
 	local W=$PWD/build/android apk="$OUT/LAN-Scanner-$VERSION-android.apk"
 	rm -rf "$W"; mkdir -p "$W/classes" "$W/dex"
-	aapt2 compile --dir android/res -o "$W/res.zip"
+	cp -r android/res "$W/res"
+	if [ -f "$LOGO" ]; then
+		rm "$W/res/drawable/icon_foreground.xml"
+		mkdir "$W/res/drawable-xxxhdpi"
+		logo 432 264 "$W/res/drawable-xxxhdpi/icon_foreground.png" # the launcher may cut off everything outside the middle
+		logo 112 112 "$W/res/drawable-xxxhdpi/logo.png"
+	fi
+	aapt2 compile --dir "$W/res" -o "$W/res.zip"
 	aapt2 link -I "$ANDROID_JAR" --manifest android/AndroidManifest.xml -o "$W/app.apk" "$W/res.zip"
 	javac --release 11 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d "$W/classes" core/lanscan/*.java android/lanscan/android/*.java
 	java -cp "$R8" com.android.tools.r8.D8 --release --min-api 26 --lib "$ANDROID_JAR" --output "$W/dex" $(find "$W/classes" -name '*.class')

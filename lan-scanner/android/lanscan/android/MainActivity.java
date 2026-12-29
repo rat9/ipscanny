@@ -55,6 +55,11 @@ public final class MainActivity extends Activity {
 
 	@Override protected void onCreate(Bundle state) {
 		super.onCreate(state);
+		int logo = getResources().getIdentifier("logo", "drawable", getPackageName()); // only if the app was built with one
+		if (logo != 0 && getActionBar() != null) {
+			getActionBar().setDisplayShowHomeEnabled(true);
+			getActionBar().setIcon(logo);
+		}
 		LinearLayout root = new LinearLayout(this);
 		root.setOrientation(LinearLayout.VERTICAL);
 

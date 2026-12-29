@@ -73,7 +73,11 @@ final class Window extends JFrame {
 		JLabel label = new JLabel("Network:");
 		label.setLabelFor(networks);
 		label.setDisplayedMnemonic('N');
-		top.add(label, BorderLayout.WEST);
+		JPanel corner = new JPanel(new BorderLayout(10, 0));
+		if (Window.class.getResource("/logo/24.png") != null)
+			corner.add(new JLabel(new ImageIcon(new java.awt.image.BaseMultiResolutionImage(icon(24), icon(48)))), BorderLayout.WEST);
+		corner.add(label, BorderLayout.CENTER);
+		top.add(corner, BorderLayout.WEST);
 		top.add(networks, BorderLayout.CENTER);
 		JPanel buttons = new JPanel(new GridLayout(1, 2, 8, 0));
 		buttons.add(scanButton);
@@ -365,7 +369,13 @@ final class Window extends JFrame {
 		}
 	}
 
+	/** The logo, or a drawn icon when the app was built without one. */
 	static Image icon(int size) {
+		java.net.URL logo = Window.class.getResource("/logo/" + size + ".png");
+		if (logo != null) {
+			try { return javax.imageio.ImageIO.read(logo); }
+			catch (java.io.IOException e) { /* then the drawn one */ }
+		}
 		java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = image.createGraphics();
 		g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
